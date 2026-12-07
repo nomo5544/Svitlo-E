@@ -701,6 +701,41 @@ export function TelegramSettings({
             <div>5. причина відключення</div>
           </div>
         </div>
+
+        <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-2 text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+          <div className="font-semibold text-slate-900 dark:text-slate-100">
+            Автономний запуск у GitHub (приватний репозиторій)
+          </div>
+          <p className="text-slate-500 dark:text-slate-400">
+            У репозиторії налаштовано workflow{' '}
+            <span className="font-mono-tabular text-slate-800 dark:text-slate-200">
+              .github/workflows/outage-alerts.yml
+            </span>{' '}
+            (перевірка щопівгодини о :02 та :32 в межах безкоштовного ліміту GitHub Actions).
+          </p>
+          <p className="text-slate-500 dark:text-slate-400">
+            Додайте у{' '}
+            <span className="font-medium text-slate-800 dark:text-slate-200">
+              Settings → Secrets and variables → Actions
+            </span>{' '}
+            такі секрети:
+          </p>
+          <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 text-[11px] font-mono-tabular space-y-1 text-slate-800 dark:text-slate-200">
+            <div>
+              <span className="font-semibold">TELEGRAM_BOT_TOKEN</span> = токен від @BotFather
+            </div>
+            <div>
+              <span className="font-semibold">TELEGRAM_CHAT_IDS</span> ={' '}
+              {allRecipients.length > 0
+                ? allRecipients.map((r) => r.id).join(',')
+                : 'ID чатів через кому'}
+            </div>
+            <div>
+              <span className="font-semibold">DTEK_QUEUE</span> ={' '}
+              {targetAddr ? targetAddr.queue.replace('GPV', '') : 'напр. 6.2'}
+            </div>
+          </div>
+        </div>
       </aside>
     </div>
   );

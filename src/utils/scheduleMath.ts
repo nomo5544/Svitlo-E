@@ -1,8 +1,8 @@
-import {
+import { QUEUE_IDS } from '../types/outage.ts';
+import type {
   DayQueueSchedule,
   HalfHourPowerState,
   HourSlotState,
-  QUEUE_IDS,
   QueueId,
 } from '../types/outage.ts';
 

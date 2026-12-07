@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
-import {
+import { QUEUE_IDS } from '../src/types/outage.ts';
+import type {
   DayQueueSchedule,
   DtekScheduleData,
   HourSlotState,
-  QUEUE_IDS,
   QueueId,
 } from '../src/types/outage.ts';
 import {

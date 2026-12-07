@@ -1,4 +1,4 @@
-import { DiscoveredChat } from '../src/types/outage.ts';
+import type { DiscoveredChat } from '../src/types/outage.ts';
 
 const TELEGRAM_TOKEN_REGEX = /^\d{5,15}:[A-Za-z0-9_-]{20,}$/;
 

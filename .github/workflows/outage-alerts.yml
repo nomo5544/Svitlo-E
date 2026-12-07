@@ -1,0 +1,65 @@
+name: DTEK Outage Telegram Alerts
+
+on:
+  schedule:
+    # Runs at :02 and :32 every hour (aligned with DTEK :00/:30 slots).
+    # Uses ~1,440 min/month — fits within GitHub's 2,000 free minutes/month for private repos.
+    # For 15-minute checks (if repo is public or GitHub Pro), change to: '*/15 * * * *'
+    - cron: '2,32 * * * *'
+  workflow_dispatch:
+    inputs:
+      send_test:
+        description: 'Надіслати тестове повідомлення всім користувачам'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: outage-alerts-cron
+  cancel-in-progress: false
+
+jobs:
+  check-and-notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Restore deduplication state cache
+        uses: actions/cache/restore@v4
+        with:
+          path: data/store.json
+          key: svitlo-state-${{ github.run_id }}
+          restore-keys: |
+            svitlo-state-
+
+      - name: Check DTEK schedule and send Telegram warnings
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
+          DTEK_QUEUE: ${{ secrets.DTEK_QUEUE }}
+          LEAD_MINUTES: ${{ secrets.LEAD_MINUTES }}
+          RESTORE_LEAD_MINUTES: ${{ secrets.RESTORE_LEAD_MINUTES }}
+          NOTIFY_ON_SCHEDULE_CHANGE: ${{ secrets.NOTIFY_ON_SCHEDULE_CHANGE }}
+          ADDRESS_LABEL: ${{ secrets.ADDRESS_LABEL }}
+          ADDRESS_CITY: ${{ secrets.ADDRESS_CITY }}
+          ADDRESS_STREET: ${{ secrets.ADDRESS_STREET }}
+          ADDRESS_HOUSE: ${{ secrets.ADDRESS_HOUSE }}
+          FORCE_TEST_MESSAGE: ${{ inputs.send_test || 'false' }}
+        run: node --experimental-strip-types server/cronCheck.ts
+
+      - name: Save deduplication state cache
+        if: always() && hashFiles('data/store.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: data/store.json
+          key: svitlo-state-${{ github.run_id }}
