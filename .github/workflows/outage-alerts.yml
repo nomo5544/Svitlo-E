@@ -4,7 +4,6 @@ on:
   schedule:
     # Runs at :02 and :32 every hour (aligned with DTEK :00/:30 slots).
     # Uses ~1,440 min/month — fits within GitHub's 2,000 free minutes/month for private repos.
-    # For 15-minute checks (if repo is public or GitHub Pro), change to: '*/15 * * * *'
     - cron: '2,32 * * * *'
   workflow_dispatch:
     inputs:
@@ -35,6 +34,7 @@ jobs:
           node-version: '22'
 
       - name: Restore deduplication state cache
+        continue-on-error: true
         uses: actions/cache/restore@v4
         with:
           path: data/store.json
@@ -45,19 +45,22 @@ jobs:
       - name: Check DTEK schedule and send Telegram warnings
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
-          TELEGRAM_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS }}
-          DTEK_QUEUE: ${{ secrets.DTEK_QUEUE }}
-          LEAD_MINUTES: ${{ secrets.LEAD_MINUTES }}
-          RESTORE_LEAD_MINUTES: ${{ secrets.RESTORE_LEAD_MINUTES }}
-          NOTIFY_ON_SCHEDULE_CHANGE: ${{ secrets.NOTIFY_ON_SCHEDULE_CHANGE }}
-          ADDRESS_LABEL: ${{ secrets.ADDRESS_LABEL }}
-          ADDRESS_CITY: ${{ secrets.ADDRESS_CITY }}
-          ADDRESS_STREET: ${{ secrets.ADDRESS_STREET }}
-          ADDRESS_HOUSE: ${{ secrets.ADDRESS_HOUSE }}
+          TELEGRAM_CHAT_IDS: ${{ secrets.TELEGRAM_CHAT_IDS || vars.TELEGRAM_CHAT_IDS }}
+          DTEK_QUEUE: ${{ secrets.DTEK_QUEUE || vars.DTEK_QUEUE }}
+          LEAD_MINUTES: ${{ secrets.LEAD_MINUTES || vars.LEAD_MINUTES }}
+          RESTORE_LEAD_MINUTES: ${{ secrets.RESTORE_LEAD_MINUTES || vars.RESTORE_LEAD_MINUTES }}
+          NOTIFY_ON_SCHEDULE_CHANGE: ${{ secrets.NOTIFY_ON_SCHEDULE_CHANGE || vars.NOTIFY_ON_SCHEDULE_CHANGE }}
+          ADDRESS_LABEL: ${{ secrets.ADDRESS_LABEL || vars.ADDRESS_LABEL }}
+          ADDRESS_CITY: ${{ secrets.ADDRESS_CITY || vars.ADDRESS_CITY }}
+          ADDRESS_STREET: ${{ secrets.ADDRESS_STREET || vars.ADDRESS_STREET }}
+          ADDRESS_HOUSE: ${{ secrets.ADDRESS_HOUSE || vars.ADDRESS_HOUSE }}
           FORCE_TEST_MESSAGE: ${{ inputs.send_test || 'false' }}
-        run: node --experimental-strip-types server/cronCheck.ts
+        run: |
+          node -v
+          node --experimental-strip-types server/cronCheck.ts
 
       - name: Save deduplication state cache
+        continue-on-error: true
         if: always() && hashFiles('data/store.json') != ''
         uses: actions/cache/save@v4
         with:
