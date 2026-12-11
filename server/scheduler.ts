@@ -157,13 +157,15 @@ export function buildMinimalistTelegramMessage(
 
     // 5. причина відключення
     if (schedule.attentionText) {
-      const low = schedule.attentionText.toLowerCase();
-      if (low.includes('екстрен') || low.includes('аварійн')) {
+      const low = schedule.attentionText
+        .toLowerCase()
+        .replace(/уникнути\s+екстрених\s+відключень/g, '');
+      if (low.includes('стабілізацій')) {
+        reasonStr = 'стабілізаційні';
+      } else if (low.includes('екстрен') || low.includes('аварійн')) {
         reasonStr = 'екстрені';
       } else if (low.includes('планов')) {
         reasonStr = 'планові';
-      } else if (low.includes('стабілізацій')) {
-        reasonStr = 'стабілізаційні';
       }
     }
   }
