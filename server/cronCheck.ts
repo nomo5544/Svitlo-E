@@ -235,6 +235,18 @@ async function main() {
       const statusText = `Queue ${addr.queue}: state=${snap.currentState}, next=${snap.nextTransitionKind ?? 'none'} at ${snap.nextTransitionAtTime ?? '-'} (in ${snap.nextTransitionInMinutes ?? '-'} min)`;
       console.log(statusText);
       summaryLines.push(`- **${statusText}**`);
+
+      const lead =
+        snap.nextTransitionKind === 'to_off'
+          ? finalStore.telegram.leadMinutes
+          : finalStore.telegram.restoreLeadMinutes;
+      if (snap.nextTransitionInMinutes !== null && snap.nextTransitionInMinutes > lead + 5) {
+        summaryLines.push(
+          `- *Результат:* сповіщення не надсилалося, оскільки найближча зміна (${snap.nextTransitionKind === 'to_off' ? 'вимкнення' : 'увімкнення'} о ${snap.nextTransitionAtTime}) більше ніж за ${lead} хв.`
+        );
+      } else if (snap.nextTransitionKind === null) {
+        summaryLines.push(`- *Результат:* на найближчі години змін у графіку не заплановано.`);
+      }
     }
   }
 

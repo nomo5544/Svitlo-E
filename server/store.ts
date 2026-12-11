@@ -4,6 +4,7 @@ import path from 'node:path';
 import type {
   DiscoveredChat,
   EventLogItem,
+  HalfHourPowerState,
   LeadMinutes,
   PollIntervalMinutes,
   QueueId,
@@ -29,6 +30,7 @@ export interface PersistedStore {
   telegram: TelegramConfigInternal;
   lastContentHash: string | null;
   lastQueueSnapshots: Partial<Record<QueueId, string>>;
+  lastPowerStates?: Partial<Record<QueueId, HalfHourPowerState>>;
   sentAlertKeys: string[];
   logs: EventLogItem[];
 }
@@ -36,22 +38,42 @@ export interface PersistedStore {
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.resolve(DATA_DIR, 'store.json');
 
+export const DEFAULT_INITIAL_ADDRESSES: SavedAddress[] = [
+  {
+    id: 'addr-rozhivka-parkova-21',
+    label: 'Дім',
+    city: 'Рожівка',
+    street: 'вул. Паркова',
+    house: '21',
+    queue: 'GPV6.2',
+    isPrimary: true,
+    notificationsEnabled: true,
+    createdAt: '2026-12-11T12:00:00.000Z',
+  },
+];
+
+export const DEFAULT_INITIAL_RECIPIENTS: DiscoveredChat[] = [
+  { id: '562327892', title: 'Чат 562327892', type: 'manual' },
+  { id: '889670127', title: 'Чат 889670127', type: 'manual' },
+];
+
 const DEFAULT_STORE: PersistedStore = {
-  addresses: [],
+  addresses: DEFAULT_INITIAL_ADDRESSES,
   telegram: {
-    enabled: false,
+    enabled: true,
     botToken: '',
-    botUsername: null,
-    chatId: '',
-    recipients: [],
+    botUsername: 'nomo55_bot',
+    chatId: '562327892',
+    recipients: DEFAULT_INITIAL_RECIPIENTS,
     leadMinutes: 30,
     restoreLeadMinutes: 30,
-    notifyOnScheduleChange: false,
+    notifyOnScheduleChange: true,
     notifyOnPowerRestore: true,
     pollIntervalMinutes: 5,
   },
   lastContentHash: null,
   lastQueueSnapshots: {},
+  lastPowerStates: {},
   sentAlertKeys: [],
   logs: [],
 };
@@ -78,15 +100,26 @@ export async function loadStore(): Promise<PersistedStore> {
       });
     }
 
+    const recipientsToUse =
+      rawRecipients.length > 0 ? rawRecipients : structuredClone(DEFAULT_INITIAL_RECIPIENTS);
+
+    const loadedAddresses =
+      Array.isArray(parsed.addresses) && parsed.addresses.length > 0
+        ? parsed.addresses
+        : structuredClone(DEFAULT_INITIAL_ADDRESSES);
+
     storeCache = {
-      addresses: Array.isArray(parsed.addresses) ? parsed.addresses : [],
+      addresses: loadedAddresses,
       telegram: {
         ...DEFAULT_STORE.telegram,
         ...(parsed.telegram ?? {}),
-        recipients: rawRecipients,
+        botUsername: parsed.telegram?.botUsername || DEFAULT_STORE.telegram.botUsername,
+        chatId: parsed.telegram?.chatId || DEFAULT_STORE.telegram.chatId,
+        recipients: recipientsToUse,
       },
       lastContentHash: parsed.lastContentHash ?? null,
       lastQueueSnapshots: parsed.lastQueueSnapshots ?? {},
+      lastPowerStates: parsed.lastPowerStates ?? {},
       sentAlertKeys: Array.isArray(parsed.sentAlertKeys)
         ? parsed.sentAlertKeys.slice(-500)
         : [],

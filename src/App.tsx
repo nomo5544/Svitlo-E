@@ -61,6 +61,14 @@ export default function App() {
       setState(data);
       setErrorMessage(data.scheduleError);
 
+      if (data.addresses && data.addresses.length > 0) {
+        try {
+          window.localStorage.setItem('svitlo_backup_addresses', JSON.stringify(data.addresses));
+        } catch {
+          // ignore quota error
+        }
+      }
+
       setSelectedAddressId((prev) => {
         if (prev && data.addresses.some((a) => a.id === prev)) return prev;
         const primary = data.addresses.find((a) => a.isPrimary) ?? data.addresses[0];

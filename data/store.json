@@ -1,0 +1,52 @@
+{
+  "addresses": [
+    {
+      "id": "addr-rozhivka-parkova-21",
+      "label": "Дім",
+      "city": "Рожівка",
+      "street": "вул. Паркова",
+      "house": "21",
+      "queue": "GPV6.2",
+      "isPrimary": true,
+      "notificationsEnabled": true,
+      "createdAt": "2026-12-11T12:00:00.000Z"
+    }
+  ],
+  "telegram": {
+    "enabled": true,
+    "botToken": "",
+    "botUsername": "nomo55_bot",
+    "chatId": "562327892",
+    "recipients": [
+      {
+        "id": "562327892",
+        "title": "Чат 562327892",
+        "type": "manual"
+      },
+      {
+        "id": "889670127",
+        "title": "Чат 889670127",
+        "type": "manual"
+      }
+    ],
+    "leadMinutes": 30,
+    "restoreLeadMinutes": 30,
+    "notifyOnScheduleChange": true,
+    "notifyOnPowerRestore": true,
+    "pollIntervalMinutes": 5
+  },
+  "lastContentHash": null,
+  "lastQueueSnapshots": {},
+  "lastPowerStates": {},
+  "sentAlertKeys": [],
+  "logs": [
+    {
+      "id": "init-addr",
+      "timestamp": "2026-12-11T21:05:00.000Z",
+      "type": "address",
+      "title": "Збережено адресу за замовчуванням",
+      "message": "Рожівка, вул. Паркова 21 (Черга GPV6.2)",
+      "status": "ok"
+    }
+  ]
+}

@@ -293,6 +293,8 @@ export async function syncAndEvaluateAlerts(options?: {
       const snap = computePowerSnapshot(schedule.days, addr.queue);
       const eventDate = snap.nextTransitionDateKey || kyiv.dateKey;
 
+      const leadTolerance = 5; // 5-min buffer so runs slightly before :30 don't miss the window
+
       // Single advance warning before outage (off)
       if (
         store.telegram.leadMinutes > 0 &&
@@ -300,7 +302,7 @@ export async function syncAndEvaluateAlerts(options?: {
         snap.nextTransitionAtTime &&
         snap.nextTransitionInMinutes !== null &&
         snap.nextTransitionInMinutes > 0 &&
-        snap.nextTransitionInMinutes <= store.telegram.leadMinutes
+        snap.nextTransitionInMinutes <= store.telegram.leadMinutes + leadTolerance
       ) {
         const dedupeKey = `warn-off:${addr.id}:${eventDate}:${snap.nextTransitionAtTime}:${store.telegram.leadMinutes}`;
         if (!store.sentAlertKeys.includes(dedupeKey)) {
@@ -311,7 +313,7 @@ export async function syncAndEvaluateAlerts(options?: {
             await appendLog({
               type: sent.ok ? 'outage_warning' : 'telegram_error',
               title: sent.ok
-                ? `Попередження за ${store.telegram.leadMinutes} хв до вимкнення (о ${snap.nextTransitionAtTime})`
+                ? `Попередження за ~${snap.nextTransitionInMinutes} хв до вимкнення (о ${snap.nextTransitionAtTime})`
                 : 'Помилка Telegram',
               message: sent.ok
                 ? `Надіслано в чат ${targetChatId}. Наступне сповіщення буде лише перед новою подією.`
@@ -330,7 +332,7 @@ export async function syncAndEvaluateAlerts(options?: {
         snap.nextTransitionAtTime &&
         snap.nextTransitionInMinutes !== null &&
         snap.nextTransitionInMinutes > 0 &&
-        snap.nextTransitionInMinutes <= store.telegram.restoreLeadMinutes
+        snap.nextTransitionInMinutes <= store.telegram.restoreLeadMinutes + leadTolerance
       ) {
         const dedupeKey = `warn-on:${addr.id}:${eventDate}:${snap.nextTransitionAtTime}:${store.telegram.restoreLeadMinutes}`;
         if (!store.sentAlertKeys.includes(dedupeKey)) {
@@ -341,7 +343,7 @@ export async function syncAndEvaluateAlerts(options?: {
             await appendLog({
               type: sent.ok ? 'power_restore' : 'telegram_error',
               title: sent.ok
-                ? `Попередження за ${store.telegram.restoreLeadMinutes} хв до увімкнення (о ${snap.nextTransitionAtTime})`
+                ? `Попередження за ~${snap.nextTransitionInMinutes} хв до увімкнення (о ${snap.nextTransitionAtTime})`
                 : 'Помилка Telegram',
               message: sent.ok
                 ? `Надіслано в чат ${targetChatId}. Наступне сповіщення буде лише перед новою подією.`
@@ -349,6 +351,47 @@ export async function syncAndEvaluateAlerts(options?: {
               addressLabel: addr.label,
               status: sent.ok ? 'ok' : 'error',
             });
+          }
+        }
+      }
+
+      // Fallback catch-up: if power state changed according to schedule but advance warning was missed (e.g. runner delayed)
+      if (!store.lastPowerStates) {
+        store.lastPowerStates = {};
+      }
+      const prevPowerState = store.lastPowerStates[addr.queue];
+      const curPowerState = snap.currentState;
+      store.lastPowerStates[addr.queue] = curPowerState;
+
+      if (prevPowerState && prevPowerState !== curPowerState) {
+        const transitionDedupeKey = `state-change:${addr.id}:${kyiv.dateKey}:${kyiv.slotIndex}:${curPowerState}`;
+        if (!store.sentAlertKeys.includes(transitionDedupeKey)) {
+          rememberSentAlertKey(store, transitionDedupeKey);
+          const slotTime = slotIndexToTimeLabel(kyiv.slotIndex);
+          const hadWarnOff = store.sentAlertKeys.some((k) =>
+            k.startsWith(`warn-off:${addr.id}:${kyiv.dateKey}:${slotTime}`)
+          );
+          const hadWarnOn = store.sentAlertKeys.some((k) =>
+            k.startsWith(`warn-on:${addr.id}:${kyiv.dateKey}:${slotTime}`)
+          );
+
+          // Only send if the advance warning was missed
+          if (!hadWarnOff && !hadWarnOn) {
+            const text = buildMinimalistTelegramMessage(addr, schedule);
+            for (const targetChatId of recipientChatIds) {
+              const sent = await sendTelegramMessage(botToken, targetChatId, text);
+              await appendLog({
+                type: curPowerState === 'on' ? 'power_restore' : 'outage_warning',
+                title: sent.ok
+                  ? `Зміна стану за графіком: ${curPowerState === 'on' ? 'Світло є' : 'Світла немає'}`
+                  : 'Помилка Telegram',
+                message: sent.ok
+                  ? `Надіслано в чат ${targetChatId} (попередження за ${store.telegram.leadMinutes} хв було пропущено через затримку запуску).`
+                  : sent.error ?? 'Помилка надсилання',
+                addressLabel: addr.label,
+                status: sent.ok ? 'ok' : 'error',
+              });
+            }
           }
         }
       }
