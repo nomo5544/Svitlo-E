@@ -74,7 +74,7 @@ function normalizeMirrorPayload(raw: RawMirrorPayload): DtekScheduleData {
 
   return {
     source: 'dtek-mirror',
-    sourceLabel: 'Прямий фід ДТЕК КРЕМ',
+    sourceLabel: 'Актуальний графік',
     lastFetchedAt: raw.lastUpdated ?? new Date().toISOString(),
     dtekUpdatedText: raw.fact?.update ?? '',
     attentionText: raw.attention?.text?.trim() ?? '',

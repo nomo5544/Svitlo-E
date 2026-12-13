@@ -574,7 +574,7 @@ export function TelegramSettings({
               htmlFor="tg-poll"
               className="block text-sm font-medium text-slate-700 dark:text-slate-300"
             >
-              Фонова синхронізація з сайтом ДТЕК
+              Фонова синхронізація графіків
             </label>
             <select
               id="tg-poll"
@@ -604,7 +604,7 @@ export function TelegramSettings({
               />
               <div>
                 <span className="font-medium text-slate-900 dark:text-slate-100">
-                  Повідомляти при публікації або коригуванні графіка ДТЕК
+                  Повідомляти при публікації або коригуванні графіка
                 </span>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                   Якщо вимкнено, бот надсилатиме повідомлення лише за 30 хв до вимкнення чи увімкнення (без зайвих сповіщень серед дня).

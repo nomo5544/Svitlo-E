@@ -248,7 +248,7 @@ export function AddressManager({
                 htmlFor="addr-queue"
                 className="block text-sm font-medium text-slate-700 dark:text-slate-300"
               >
-                Черга ГПВ (ДТЕК КРЕМ)
+                Черга ГПВ
               </label>
               <a
                 href="https://www.dtek-krem.com.ua/ua/shutdowns"
@@ -256,7 +256,7 @@ export function AddressManager({
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-400 hover:underline whitespace-nowrap"
               >
-                Дізнатися свою чергу на ДТЕК
+                Перевірити чергу за адресою
                 <ExternalLink className="w-3 h-3" />
               </a>
             </div>

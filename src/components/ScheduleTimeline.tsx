@@ -520,7 +520,7 @@ export function ScheduleTimeline({
       {/* Compact Primary Card: Current Status + 24h Strip + Interval Views */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-6 space-y-5">
         {/* Status & Countdown */}
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
               <span className="font-medium text-slate-700 dark:text-slate-300">
@@ -547,7 +547,7 @@ export function ScheduleTimeline({
           </div>
 
           {/* Countdown & Next Window */}
-          <div className="flex flex-wrap items-center justify-between lg:justify-end gap-4 sm:gap-6 border-t lg:border-t-0 lg:border-l border-slate-200 dark:border-slate-800 pt-3.5 lg:pt-0 lg:pl-6">
+          <div className="flex flex-wrap items-center justify-between md:justify-end gap-4 sm:gap-6 border-t md:border-t-0 md:border-l border-slate-200 dark:border-slate-800 pt-3.5 md:pt-0 md:pl-6">
             <div className="space-y-0.5">
               <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
                 <Clock className="w-3.5 h-3.5 shrink-0" />
@@ -648,7 +648,7 @@ export function ScheduleTimeline({
         >
           <div>
             <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Усі 12 черг ДТЕК КРЕМ
+              Усі 12 черг
             </span>
             <span className="ml-2 text-xs text-slate-500 dark:text-slate-400">
               Обрано: {formatQueueLabel(selectedQueue)}

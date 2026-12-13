@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Bell,
-  BellOff,
-  CalendarClock,
+  ArrowLeft,
   ListChecks,
   MapPin,
   Moon,
@@ -37,10 +35,38 @@ import {
   getKyivNowParts,
 } from './utils/scheduleMath.ts';
 
-type ActiveTab = 'schedule' | 'addresses' | 'telegram' | 'logs';
+type AppSection = 'schedule' | 'addresses' | 'telegram' | 'logs';
+
+function parseSectionFromLocation(): AppSection {
+  if (typeof window === 'undefined') return 'schedule';
+  const hash = window.location.hash.replace(/^#/, '').toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const manageParam = params.get('manage')?.toLowerCase();
+
+  const target = hash || manageParam || '';
+  if (target === 'addresses') return 'addresses';
+  if (target === 'telegram' || target === 'manage' || target === '1') {
+    return 'telegram';
+  }
+  if (target === 'logs') return 'logs';
+  return 'schedule';
+}
+
+function detectStandalonePwa(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+      (window.navigator as { standalone?: boolean }).standalone
+  );
+}
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('schedule');
+  const [activeSection, setActiveSection] = useState<AppSection>(() =>
+    parseSectionFromLocation()
+  );
+  const [isInstalledPwa, setIsInstalledPwa] = useState<boolean>(() =>
+    detectStandalonePwa()
+  );
   const [state, setState] = useState<AppStateResponse | null>(null);
   const [standaloneMode, setStandaloneMode] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -58,14 +84,6 @@ export default function App() {
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
   });
 
-  const [browserAlertsEnabled, setBrowserAlertsEnabled] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return false;
-    return (
-      Notification.permission === 'granted' &&
-      window.localStorage.getItem('svitlo_browser_alerts') !== 'off'
-    );
-  });
-
   const lastBrowserAlertKeyRef = useRef<string | null>(null);
   const lastContentHashRef = useRef<string | null>(null);
 
@@ -73,6 +91,34 @@ export default function App() {
     document.documentElement.classList.toggle('dark', darkMode);
     window.localStorage.setItem('svitlo_theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const mq = window.matchMedia?.('(display-mode: standalone)');
+    const onDisplayChange = () => setIsInstalledPwa(detectStandalonePwa());
+    const onHashChange = () => setActiveSection(parseSectionFromLocation());
+
+    mq?.addEventListener?.('change', onDisplayChange);
+    window.addEventListener('hashchange', onHashChange);
+    return () => {
+      mq?.removeEventListener?.('change', onDisplayChange);
+      window.removeEventListener('hashchange', onHashChange);
+    };
+  }, []);
+
+  const navigateSection = useCallback((section: AppSection) => {
+    setActiveSection(section);
+    if (typeof window !== 'undefined') {
+      const nextHash = section === 'schedule' ? '' : `#${section}`;
+      if (window.location.hash !== nextHash) {
+        window.history.replaceState(
+          null,
+          '',
+          nextHash || `${window.location.pathname}${window.location.search}`
+        );
+      }
+    }
+  }, []);
 
   const fetchAppState = useCallback(async () => {
     try {
@@ -104,7 +150,7 @@ export default function App() {
         return primary?.id ?? null;
       });
     } catch {
-      // Static / GitHub Pages / Offline fallback: fetch direct DTEK feed or use cached schedule
+      // Static / GitHub Pages / Offline fallback: fetch direct feed or use cached schedule
       setStandaloneMode(true);
       try {
         const directSchedule = await fetchDirectBrowserSchedule();
@@ -160,10 +206,16 @@ export default function App() {
     setManualQueue(queue);
   }
 
-  // Browser Web Notifications for open tab
+  // Browser Web Notifications when permission is already granted
   useEffect(() => {
-    if (!browserAlertsEnabled || !state?.schedule || typeof window === 'undefined') return;
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
+    if (!state?.schedule || typeof window === 'undefined') return;
+    if (
+      !('Notification' in window) ||
+      Notification.permission !== 'granted' ||
+      window.localStorage.getItem('svitlo_browser_alerts') === 'off'
+    ) {
+      return;
+    }
 
     const lead = state.telegram.leadMinutes > 0 ? state.telegram.leadMinutes : 30;
     const snap = computePowerSnapshot(state.schedule.days, effectiveQueue, nowTick);
@@ -182,7 +234,7 @@ export default function App() {
         new Notification(
           `${titlePrefix}Вимкнення світла через ${formatMinutesUk(snap.nextTransitionInMinutes)}`,
           {
-            body: `За графіком ДТЕК КРЕМ (${formatQueueLabel(effectiveQueue)}) вимкнення о ${snap.nextTransitionAtTime}.`,
+            body: `За графіком (${formatQueueLabel(effectiveQueue)}) вимкнення о ${snap.nextTransitionAtTime}.`,
           }
         );
       }
@@ -192,7 +244,7 @@ export default function App() {
       lastContentHashRef.current &&
       state.schedule.contentHash !== lastContentHashRef.current
     ) {
-      new Notification('Оновлено графік ДТЕК КРЕМ', {
+      new Notification('Оновлено графік відключень', {
         body: `Перевірте актуальний розклад для ${
           activeAddress?.label ?? formatQueueLabel(effectiveQueue)
         }.`,
@@ -200,7 +252,6 @@ export default function App() {
     }
     lastContentHashRef.current = state.schedule.contentHash;
   }, [
-    browserAlertsEnabled,
     state?.schedule,
     state?.telegram.leadMinutes,
     effectiveQueue,
@@ -261,31 +312,10 @@ export default function App() {
         );
         setErrorMessage(null);
       } catch {
-        setErrorMessage('Помилка під час оновлення графіка ДТЕК КРЕМ.');
+        setErrorMessage('Помилка під час оновлення графіка.');
       }
     } finally {
       setRefreshing(false);
-    }
-  }
-
-  async function handleToggleBrowserAlerts() {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (browserAlertsEnabled) {
-      setBrowserAlertsEnabled(false);
-      window.localStorage.setItem('svitlo_browser_alerts', 'off');
-      return;
-    }
-
-    if (Notification.permission === 'granted') {
-      setBrowserAlertsEnabled(true);
-      window.localStorage.setItem('svitlo_browser_alerts', 'on');
-      return;
-    }
-
-    const permission = await Notification.requestPermission();
-    if (permission === 'granted') {
-      setBrowserAlertsEnabled(true);
-      window.localStorage.setItem('svitlo_browser_alerts', 'on');
     }
   }
 
@@ -295,285 +325,230 @@ export default function App() {
     await fetchAppState();
   }
 
-  const navItems: Array<{
-    id: ActiveTab;
+  // Show management entry points only in browser when backend is connected (hidden in installed PWA & static mode)
+  const showManagementLinks = !isInstalledPwa && !standaloneMode;
+
+  const managementTabs: Array<{
+    id: Exclude<AppSection, 'schedule'>;
     label: string;
-    shortLabel: string;
-    Icon: typeof CalendarClock;
+    Icon: typeof MapPin;
   }> = [
-    { id: 'schedule', label: 'Графік', shortLabel: 'Графік', Icon: CalendarClock },
-    { id: 'addresses', label: 'Мої адреси', shortLabel: 'Адреси', Icon: MapPin },
-    { id: 'telegram', label: 'Telegram', shortLabel: 'Telegram', Icon: Send },
-    { id: 'logs', label: 'Журнал', shortLabel: 'Журнал', Icon: ListChecks },
+    { id: 'addresses', label: 'Мої адреси', Icon: MapPin },
+    { id: 'telegram', label: 'Telegram', Icon: Send },
+    { id: 'logs', label: 'Журнал', Icon: ListChecks },
   ];
 
   return (
     <div className="min-h-screen flex flex-col">
-      {/* Top Bar Contract: Zone 1 (Wordmark) — Zone 2 (4 nav links on desktop) — Zone 3 (Install + Refresh) */}
-      <header className="border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
-          <a
-            href="#schedule"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveTab('schedule');
-            }}
-            className="text-base sm:text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0 font-display"
-          >
-            СвітлоМонітор
-          </a>
-
-          <nav className="hidden md:flex items-center gap-6 text-sm font-medium">
-            {navItems.map((item) => (
-              <a
-                key={item.id}
-                href={`#${item.id}`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  setActiveTab(item.id);
-                }}
-                className={`py-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                  activeTab === item.id
-                    ? 'border-amber-500 text-slate-900 dark:text-slate-100'
-                    : 'border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
-                }`}
-              >
-                {item.label}
-              </a>
-            ))}
-          </nav>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <PWAInstallButton />
-            <button
-              type="button"
-              disabled={refreshing}
-              onClick={handleManualRefresh}
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3.5 sm:px-4 py-2 rounded-lg bg-slate-900 dark:bg-amber-500 text-xs font-semibold text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
-              <span>{refreshing ? 'Оновлення...' : 'Оновити'}</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content Container */}
-      <main className="flex-1 max-w-[1200px] w-full mx-auto px-3.5 sm:px-6 pt-4 pb-24 md:py-7 space-y-4 sm:space-y-5">
-        <OfflineIndicator />
-
-        {/* Compact Workspace Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {!standaloneMode && state && state.addresses.length > 0 ? (
-              <select
-                aria-label="Активна адреса"
-                value={activeAddress?.id ?? ''}
-                onChange={(e) => {
-                  setSelectedAddressId(e.target.value);
-                  setActiveTab('schedule');
-                }}
-                className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-              >
-                {state.addresses.map((addr) => {
-                  const details = [addr.city, addr.street, addr.house]
-                    .filter(Boolean)
-                    .join(', ');
-                  return (
-                    <option key={addr.id} value={addr.id}>
-                      {addr.label} — {details} ({formatQueueLabel(addr.queue)})
-                    </option>
-                  );
-                })}
-              </select>
-            ) : (
-              <select
-                aria-label="Черга ДТЕК КРЕМ"
-                value={effectiveQueue}
-                onChange={(e) => handleSelectQueue(e.target.value as QueueId)}
-                className="min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-              >
-                {QUEUE_IDS.map((q) => (
-                  <option key={q} value={q}>
-                    {formatQueueLabel(q)} (ДТЕК КРЕМ)
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2">
-            {'Notification' in (typeof window !== 'undefined' ? window : {}) && (
-              <button
-                type="button"
-                onClick={handleToggleBrowserAlerts}
-                aria-label="Сповіщення в браузері"
-                className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-medium transition-colors whitespace-nowrap ${
-                  browserAlertsEnabled
-                    ? 'border-emerald-600/30 bg-emerald-600/10 text-emerald-700 dark:text-emerald-400'
-                    : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
-                }`}
-              >
-                {browserAlertsEnabled ? (
-                  <Bell className="w-3.5 h-3.5" />
-                ) : (
-                  <BellOff className="w-3.5 h-3.5" />
-                )}
-                <span className="hidden sm:inline">
-                  {browserAlertsEnabled ? 'Сповіщення увімк.' : 'Сповіщення'}
-                </span>
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setDarkMode((prev) => !prev)}
-              aria-label="Перемкнути тему"
-              className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-            >
-              {darkMode ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
-              <span>{darkMode ? 'Світла' : 'Темна'}</span>
-            </button>
-          </div>
+      <main className="flex-1 max-w-[1200px] w-full mx-auto px-3.5 sm:px-6 py-3.5 sm:py-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 empty:hidden">
+          <OfflineIndicator />
+          {activeSection === 'schedule' && <PWAInstallButton />}
         </div>
 
-        {/* Error notice if schedule fetch failed */}
-        {errorMessage && (
-          <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/30 p-3.5 flex flex-wrap items-center justify-between gap-3 text-sm text-red-800 dark:text-red-300">
-            <span>{errorMessage}</span>
-            <button
-              type="button"
-              onClick={handleManualRefresh}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg border border-red-300 dark:border-red-800 text-xs font-medium hover:bg-red-100 dark:hover:bg-red-900/40 whitespace-nowrap"
-            >
-              Спробувати ще раз
-            </button>
-          </div>
-        )}
-
-        {/* Active View */}
-        {loading && !state ? (
-          <ScheduleTimeline
-            schedule={null}
-            selectedQueue={effectiveQueue}
-            activeAddressTitle={null}
-            activeAddressDetails={null}
-            onSelectQueue={handleSelectQueue}
-            nowTick={nowTick}
-          />
-        ) : (
+        {activeSection === 'schedule' ? (
           <>
-            {activeTab === 'schedule' && (
-              <ScheduleTimeline
-                schedule={state?.schedule ?? null}
-                selectedQueue={effectiveQueue}
-                activeAddressTitle={activeAddress?.label ?? null}
-                activeAddressDetails={
-                  activeAddress
-                    ? [activeAddress.city, activeAddress.street, activeAddress.house]
-                        .filter(Boolean)
-                        .join(', ')
-                    : null
-                }
-                onSelectQueue={handleSelectQueue}
-                nowTick={nowTick}
-              />
-            )}
-
-            {activeTab === 'addresses' && state && (
-              standaloneMode ? (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2 text-sm text-slate-600 dark:text-slate-300">
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                    Автономний режим PWA
-                  </h2>
-                  <p>
-                    У статичному режимі (наприклад, на GitHub Pages) зміна серверного списку адрес недоступна — обирайте потрібну чергу ДТЕК у перемикачі над графіком, і застосунок запам’ятає її на цьому пристрої.
-                  </p>
-                </div>
+            {/* Single-row top controls: Queue + Refresh + Theme */}
+            <div className="flex items-center justify-between gap-2">
+              {!standaloneMode && state && state.addresses.length > 0 ? (
+                <select
+                  aria-label="Черга або адреса"
+                  value={activeAddress?.id ?? ''}
+                  onChange={(e) => setSelectedAddressId(e.target.value)}
+                  className="min-w-0 flex-1 sm:flex-initial min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500 truncate"
+                >
+                  {state.addresses.map((addr) => (
+                    <option key={addr.id} value={addr.id}>
+                      {addr.label} ({formatQueueLabel(addr.queue)})
+                    </option>
+                  ))}
+                </select>
               ) : (
-                <AddressManager
-                  addresses={state.addresses}
-                  onRefreshState={fetchAppState}
-                  onSelectAddressForView={(addr) => {
-                    setSelectedAddressId(addr.id);
-                    setActiveTab('schedule');
-                  }}
-                />
-              )
+                <select
+                  aria-label="Черга"
+                  value={effectiveQueue}
+                  onChange={(e) => handleSelectQueue(e.target.value as QueueId)}
+                  className="min-w-0 flex-1 sm:flex-initial min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                  {QUEUE_IDS.map((q) => (
+                    <option key={q} value={q}>
+                      {formatQueueLabel(q)}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={refreshing}
+                  onClick={handleManualRefresh}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-amber-500 text-xs font-semibold text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 shrink-0 ${refreshing ? 'animate-spin' : ''}`}
+                  />
+                  <span>{refreshing ? 'Оновлення...' : 'Оновити'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDarkMode((prev) => !prev)}
+                  aria-label="Перемкнути тему"
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                >
+                  {darkMode ? (
+                    <Sun className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Moon className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span className="hidden min-[360px]:inline">
+                    {darkMode ? 'Світла' : 'Темна'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            {/* Error notice if schedule fetch failed */}
+            {errorMessage && (
+              <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/30 p-3.5 flex flex-wrap items-center justify-between gap-3 text-sm text-red-800 dark:text-red-300">
+                <span>{errorMessage}</span>
+                <button
+                  type="button"
+                  onClick={handleManualRefresh}
+                  className="min-h-[36px] px-3 py-1.5 rounded-lg border border-red-300 dark:border-red-800 text-xs font-medium hover:bg-red-100 dark:hover:bg-red-900/40 whitespace-nowrap"
+                >
+                  Спробувати ще раз
+                </button>
+              </div>
             )}
 
-            {activeTab === 'telegram' && state && (
-              standaloneMode ? (
-                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2 text-sm text-slate-600 dark:text-slate-300">
-                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                    Telegram-сповіщення працюють через GitHub Actions
-                  </h2>
-                  <p>
-                    У статичному PWA-режимі налаштування токена та секретів керуються у GitHub Repository Settings → Secrets and variables → Actions.
-                  </p>
+            {/* Single-Page Compact Schedule */}
+            <ScheduleTimeline
+              schedule={loading && !state ? null : (state?.schedule ?? null)}
+              selectedQueue={effectiveQueue}
+              activeAddressTitle={activeAddress?.label ?? null}
+              activeAddressDetails={
+                activeAddress
+                  ? [activeAddress.city, activeAddress.street, activeAddress.house]
+                      .filter(Boolean)
+                      .join(', ')
+                  : null
+              }
+              onSelectQueue={handleSelectQueue}
+              nowTick={nowTick}
+            />
+
+            {/* Browser-only Management Access (automatically hidden in installed PWA & static mode) */}
+            {showManagementLinks && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 dark:border-slate-800/80">
+                <span className="text-xs text-slate-500 dark:text-slate-400">
+                  Керування сервісом
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {managementTabs.map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => navigateSection(id)}
+                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
                 </div>
-              ) : (
-                <TelegramSettings
-                  telegram={state.telegram}
-                  addresses={state.addresses}
-                  schedule={state.schedule}
-                  activeAddress={activeAddress}
-                  onRefreshState={fetchAppState}
-                />
-              )
-            )}
-
-            {activeTab === 'logs' && state && (
-              <EventLogPanel logs={state.logs} onClearLogs={handleClearLogs} />
+              </div>
             )}
           </>
+        ) : (
+          /* Management View (Addresses, Telegram, Logs) */
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigateSection('schedule')}
+                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                  <span>До графіка</span>
+                </button>
+
+                <div className="flex items-center gap-1.5">
+                  {managementTabs.map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => navigateSection(id)}
+                      className={`inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                        activeSection === id
+                          ? 'bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950'
+                          : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Icon className="w-3.5 h-3.5 shrink-0" />
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDarkMode((prev) => !prev)}
+                aria-label="Перемкнути тему"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              >
+                {darkMode ? (
+                  <Sun className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>{darkMode ? 'Світла' : 'Темна'}</span>
+              </button>
+            </div>
+
+            {standaloneMode || !state ? (
+              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2 text-sm text-slate-600 dark:text-slate-300">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Керування доступне у вебверсії з сервером
+                </h2>
+                <p>
+                  У статичному режимі (наприклад, на GitHub Pages) сервер бази даних не запущено. Для додавання адрес і налаштування Telegram відкрийте вебзастосунок на сервері або налаштуйте секрети у GitHub Actions.
+                </p>
+              </div>
+            ) : (
+              <>
+                {activeSection === 'addresses' && (
+                  <AddressManager
+                    addresses={state.addresses}
+                    onRefreshState={fetchAppState}
+                    onSelectAddressForView={(addr) => {
+                      setSelectedAddressId(addr.id);
+                      navigateSection('schedule');
+                    }}
+                  />
+                )}
+
+                {activeSection === 'telegram' && (
+                  <TelegramSettings
+                    telegram={state.telegram}
+                    addresses={state.addresses}
+                    schedule={state.schedule}
+                    activeAddress={activeAddress}
+                    onRefreshState={fetchAppState}
+                  />
+                )}
+
+                {activeSection === 'logs' && (
+                  <EventLogPanel logs={state.logs} onClearLogs={handleClearLogs} />
+                )}
+              </>
+            )}
+          </div>
         )}
       </main>
-
-      {/* Fixed Bottom Mobile Tab Bar (<10% mobile viewport height, thumb zone) */}
-      <nav
-        aria-label="Мобільна навігація"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md"
-      >
-        <div className="grid grid-cols-4 h-16 items-center">
-          {navItems.map((item) => {
-            const TabIcon = item.Icon;
-            const active = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setActiveTab(item.id)}
-                className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                  active
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
-                }`}
-              >
-                <TabIcon className="w-5 h-5" />
-                <span className="text-[11px] font-medium tracking-tight whitespace-nowrap">
-                  {item.shortLabel}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
-
-      {/* Quiet footer (hidden on small mobile to preserve screen real estate) */}
-      <footer className="hidden md:block border-t border-slate-200 dark:border-slate-800 py-5 mt-8">
-        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
-          <span>Дані графіків: ДТЕК Київські регіональні електромережі</span>
-          <a
-            href="https://www.dtek-krem.com.ua/ua/shutdowns"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="hover:text-slate-900 dark:hover:text-slate-200 hover:underline"
-          >
-            dtek-krem.com.ua/ua/shutdowns
-          </a>
-        </div>
-      </footer>
     </div>
   );
 }

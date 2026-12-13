@@ -36,10 +36,30 @@
     "pollIntervalMinutes": 5
   },
   "lastContentHash": null,
-  "lastQueueSnapshots": {},
-  "lastPowerStates": {},
+  "lastQueueSnapshots": {
+    "GPV6.2": "ac9187640d8062eb751c24e3d0ba526972c10f0be23a7604d4cb60b6ffb088f5"
+  },
+  "lastPowerStates": {
+    "GPV6.2": "off"
+  },
   "sentAlertKeys": [],
   "logs": [
+    {
+      "id": "5b4b77a9-42d4-4960-b0fa-f4ddeb9ee77d",
+      "timestamp": "2026-12-13T17:43:00.855Z",
+      "type": "sync",
+      "title": "Оновлено графік",
+      "message": "Успішна синхронізація розкладу.",
+      "status": "ok"
+    },
+    {
+      "id": "7cc38988-c3e1-4f10-9aaf-b67952e645bf",
+      "timestamp": "2026-12-13T17:41:27.941Z",
+      "type": "sync",
+      "title": "Оновлено графік",
+      "message": "Успішна синхронізація розкладу.",
+      "status": "ok"
+    },
     {
       "id": "50e57e69-993c-453b-9fd6-1ca7802cf725",
       "timestamp": "2026-12-13T16:25:54.567Z",

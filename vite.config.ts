@@ -25,14 +25,14 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: normalizedBase,
-          name: 'СвітлоМонітор — Графіки ДТЕК КРЕМ',
-          short_name: 'Світло',
+          name: 'Графіки відключень',
+          short_name: 'Графік',
           description:
-            'Компактний мобільний графік відключень світла ДТЕК Київські регіональні електромережі з роботою офлайн.',
+            'Компактний графік відключень електроенергії з роботою офлайн.',
           theme_color: '#0b1120',
           background_color: '#0b1120',
           display: 'standalone',
-          orientation: 'portrait',
+          orientation: 'any',
           start_url: normalizedBase,
           scope: normalizedBase,
           icons: [

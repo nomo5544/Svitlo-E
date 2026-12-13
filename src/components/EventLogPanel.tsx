@@ -30,7 +30,7 @@ export function EventLogPanel({ logs, onClearLogs }: EventLogPanelProps) {
             Журнал синхронізації та сповіщень
           </h2>
           <p className="text-sm text-slate-500 dark:text-slate-400">
-            Історія оновлень із сайту ДТЕК КРЕМ, змін графіків та надісланих повідомлень.
+            Історія оновлень графіків, змін розкладу та надісланих повідомлень.
           </p>
         </div>
 
