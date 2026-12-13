@@ -184,10 +184,18 @@ export function buildMinimalistTelegramMessage(
 export async function syncAndEvaluateAlerts(options?: {
   forceFetch?: boolean;
   logSync?: boolean;
-}): Promise<{ schedule: DtekScheduleData | null; error: string | null }> {
+}): Promise<{
+  schedule: DtekScheduleData | null;
+  error: string | null;
+  sentCount: number;
+  sendErrors: string[];
+}> {
   const store = await loadStore();
   const pollMs = store.telegram.pollIntervalMinutes * 60_000;
   const nowMs = Date.now();
+  let sentCount = 0;
+  const sendErrors: string[] = [];
+
   const shouldFetch =
     options?.forceFetch === true ||
     latestSchedule === null ||
@@ -219,13 +227,13 @@ export async function syncAndEvaluateAlerts(options?: {
         message: msg,
         status: 'error',
       });
-      return { schedule: latestSchedule, error: msg };
+      return { schedule: latestSchedule, error: msg, sentCount, sendErrors };
     }
   }
 
   const schedule = latestSchedule;
   if (!schedule) {
-    return { schedule: null, error: latestScheduleError };
+    return { schedule: null, error: latestScheduleError, sentCount, sendErrors };
   }
 
   const botToken = getEffectiveBotToken(store);
@@ -271,6 +279,8 @@ export async function syncAndEvaluateAlerts(options?: {
           const text = buildMinimalistTelegramMessage(target, schedule);
           for (const targetChatId of recipientChatIds) {
             const sent = await sendTelegramMessage(botToken, targetChatId, text);
+            if (sent.ok) sentCount += 1;
+            else sendErrors.push(`${targetChatId}: ${sent.error ?? 'Помилка'}`);
             await appendLog({
               type: sent.ok ? 'telegram_sent' : 'telegram_error',
               title: sent.ok ? 'Повідомлення про зміну графіка (усім)' : 'Помилка Telegram',
@@ -306,10 +316,16 @@ export async function syncAndEvaluateAlerts(options?: {
       ) {
         const dedupeKey = `warn-off:${addr.id}:${eventDate}:${snap.nextTransitionAtTime}:${store.telegram.leadMinutes}`;
         if (!store.sentAlertKeys.includes(dedupeKey)) {
-          rememberSentAlertKey(store, dedupeKey);
           const text = buildMinimalistTelegramMessage(addr, schedule);
+          let delivered = 0;
           for (const targetChatId of recipientChatIds) {
             const sent = await sendTelegramMessage(botToken, targetChatId, text);
+            if (sent.ok) {
+              delivered += 1;
+              sentCount += 1;
+            } else {
+              sendErrors.push(`${targetChatId}: ${sent.error ?? 'Помилка надсилання'}`);
+            }
             await appendLog({
               type: sent.ok ? 'outage_warning' : 'telegram_error',
               title: sent.ok
@@ -321,6 +337,9 @@ export async function syncAndEvaluateAlerts(options?: {
               addressLabel: addr.label,
               status: sent.ok ? 'warn' : 'error',
             });
+          }
+          if (delivered > 0) {
+            rememberSentAlertKey(store, dedupeKey);
           }
         }
       }
@@ -336,10 +355,16 @@ export async function syncAndEvaluateAlerts(options?: {
       ) {
         const dedupeKey = `warn-on:${addr.id}:${eventDate}:${snap.nextTransitionAtTime}:${store.telegram.restoreLeadMinutes}`;
         if (!store.sentAlertKeys.includes(dedupeKey)) {
-          rememberSentAlertKey(store, dedupeKey);
           const text = buildMinimalistTelegramMessage(addr, schedule);
+          let delivered = 0;
           for (const targetChatId of recipientChatIds) {
             const sent = await sendTelegramMessage(botToken, targetChatId, text);
+            if (sent.ok) {
+              delivered += 1;
+              sentCount += 1;
+            } else {
+              sendErrors.push(`${targetChatId}: ${sent.error ?? 'Помилка надсилання'}`);
+            }
             await appendLog({
               type: sent.ok ? 'power_restore' : 'telegram_error',
               title: sent.ok
@@ -351,6 +376,9 @@ export async function syncAndEvaluateAlerts(options?: {
               addressLabel: addr.label,
               status: sent.ok ? 'ok' : 'error',
             });
+          }
+          if (delivered > 0) {
+            rememberSentAlertKey(store, dedupeKey);
           }
         }
       }
@@ -364,22 +392,41 @@ export async function syncAndEvaluateAlerts(options?: {
       store.lastPowerStates[addr.queue] = curPowerState;
 
       if (prevPowerState && prevPowerState !== curPowerState) {
-        const transitionDedupeKey = `state-change:${addr.id}:${kyiv.dateKey}:${kyiv.slotIndex}:${curPowerState}`;
+        const todayDay =
+          schedule.days.find((d) => d.dateKey === kyiv.dateKey) ?? schedule.days[0];
+        const todaySlots = todayDay
+          ? expandDayQueueTo48Slots(todayDay.queues?.[addr.queue])
+          : [];
+        let transitionStartSlot = kyiv.slotIndex;
+        while (
+          transitionStartSlot > 0 &&
+          todaySlots[transitionStartSlot - 1] === curPowerState
+        ) {
+          transitionStartSlot -= 1;
+        }
+        const transitionStartTime = slotIndexToTimeLabel(transitionStartSlot);
+
+        const transitionDedupeKey = `state-change:${addr.id}:${kyiv.dateKey}:${transitionStartSlot}:${curPowerState}`;
         if (!store.sentAlertKeys.includes(transitionDedupeKey)) {
-          rememberSentAlertKey(store, transitionDedupeKey);
-          const slotTime = slotIndexToTimeLabel(kyiv.slotIndex);
           const hadWarnOff = store.sentAlertKeys.some((k) =>
-            k.startsWith(`warn-off:${addr.id}:${kyiv.dateKey}:${slotTime}`)
+            k.startsWith(`warn-off:${addr.id}:${kyiv.dateKey}:${transitionStartTime}`)
           );
           const hadWarnOn = store.sentAlertKeys.some((k) =>
-            k.startsWith(`warn-on:${addr.id}:${kyiv.dateKey}:${slotTime}`)
+            k.startsWith(`warn-on:${addr.id}:${kyiv.dateKey}:${transitionStartTime}`)
           );
 
           // Only send if the advance warning was missed
           if (!hadWarnOff && !hadWarnOn) {
             const text = buildMinimalistTelegramMessage(addr, schedule);
+            let delivered = 0;
             for (const targetChatId of recipientChatIds) {
               const sent = await sendTelegramMessage(botToken, targetChatId, text);
+              if (sent.ok) {
+                delivered += 1;
+                sentCount += 1;
+              } else {
+                sendErrors.push(`${targetChatId}: ${sent.error ?? 'Помилка надсилання'}`);
+              }
               await appendLog({
                 type: curPowerState === 'on' ? 'power_restore' : 'outage_warning',
                 title: sent.ok
@@ -392,6 +439,11 @@ export async function syncAndEvaluateAlerts(options?: {
                 status: sent.ok ? 'ok' : 'error',
               });
             }
+            if (delivered > 0) {
+              rememberSentAlertKey(store, transitionDedupeKey);
+            }
+          } else {
+            rememberSentAlertKey(store, transitionDedupeKey);
           }
         }
       }
@@ -399,7 +451,12 @@ export async function syncAndEvaluateAlerts(options?: {
   }
 
   await saveStore(store);
-  return { schedule: latestSchedule, error: latestScheduleError };
+  return {
+    schedule: latestSchedule,
+    error: latestScheduleError,
+    sentCount,
+    sendErrors,
+  };
 }
 
 export function startScheduler(): void {

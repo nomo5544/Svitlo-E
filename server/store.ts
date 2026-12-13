@@ -144,9 +144,11 @@ export async function saveStore(store: PersistedStore): Promise<void> {
 }
 
 export function getEffectiveBotToken(store: PersistedStore): string {
-  const userToken = store.telegram.botToken.trim();
+  const clean = (raw: string | undefined) =>
+    (raw ?? '').trim().replace(/^["']+|["']+$/g, '').trim();
+  const userToken = clean(store.telegram.botToken);
   if (userToken) return userToken;
-  return (process.env.TELEGRAM_BOT_TOKEN ?? '').trim();
+  return clean(process.env.TELEGRAM_BOT_TOKEN);
 }
 
 export function maskToken(token: string): string {

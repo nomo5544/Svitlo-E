@@ -236,18 +236,35 @@ async function main() {
       console.log(statusText);
       summaryLines.push(`- **${statusText}**`);
 
-      const lead =
-        snap.nextTransitionKind === 'to_off'
-          ? finalStore.telegram.leadMinutes
-          : finalStore.telegram.restoreLeadMinutes;
-      if (snap.nextTransitionInMinutes !== null && snap.nextTransitionInMinutes > lead + 5) {
-        summaryLines.push(
-          `- *Результат:* сповіщення не надсилалося, оскільки найближча зміна (${snap.nextTransitionKind === 'to_off' ? 'вимкнення' : 'увімкнення'} о ${snap.nextTransitionAtTime}) більше ніж за ${lead} хв.`
-        );
-      } else if (snap.nextTransitionKind === null) {
-        summaryLines.push(`- *Результат:* на найближчі години змін у графіку не заплановано.`);
+      if (result.sentCount > 0) {
+        console.log(`Alerts delivered in this run: ${result.sentCount}`);
+        summaryLines.push(`- *Результат:* надіслано сповіщень: **${result.sentCount}**`);
+      } else if (result.sendErrors.length > 0) {
+        console.error(`Telegram send errors: ${result.sendErrors.join('; ')}`);
+        summaryLines.push(`- *Помилка надсилання Telegram:* ${result.sendErrors.join('; ')}`);
+      } else {
+        const lead =
+          snap.nextTransitionKind === 'to_off'
+            ? finalStore.telegram.leadMinutes
+            : finalStore.telegram.restoreLeadMinutes;
+        if (snap.nextTransitionInMinutes !== null && snap.nextTransitionInMinutes > lead + 5) {
+          summaryLines.push(
+            `- *Результат:* сповіщення не надсилалося, оскільки найближча зміна (${snap.nextTransitionKind === 'to_off' ? 'вимкнення' : 'увімкнення'} о ${snap.nextTransitionAtTime}) більше ніж за ${lead} хв.`
+          );
+        } else if (snap.nextTransitionKind === null) {
+          summaryLines.push(`- *Результат:* на найближчі години змін у графіку не заплановано.`);
+        } else {
+          summaryLines.push(`- *Результат:* сповіщення для цієї події вже було надіслано раніше.`);
+        }
       }
     }
+  }
+
+  if (result.sendErrors.length > 0 && result.sentCount === 0) {
+    await writeStepSummary(summaryLines);
+    await failWithDiagnostic(
+      `Помилка надсилання сповіщення в Telegram: ${result.sendErrors.join('; ')}`
+    );
   }
 
   if (recipientIds.length === 0) {
