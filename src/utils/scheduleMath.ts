@@ -149,6 +149,55 @@ export function extractOutageWindows(day: DayQueueSchedule, queue: QueueId): Out
   return windows;
 }
 
+export interface PowerOnWindow {
+  startSlot: number;
+  endSlot: number;
+  startTime: string;
+  endTime: string;
+  durationMinutes: number;
+  dayDateKey: string;
+  isTomorrow: boolean;
+}
+
+export function extractPowerOnWindows(day: DayQueueSchedule, queue: QueueId): PowerOnWindow[] {
+  const slots = expandDayQueueTo48Slots(day.queues?.[queue]);
+  const windows: PowerOnWindow[] = [];
+
+  let i = 0;
+  while (i < slots.length) {
+    if (slots[i] === 'on') {
+      const start = i;
+      while (i < slots.length && slots[i] === 'on') {
+        i += 1;
+      }
+      windows.push({
+        startSlot: start,
+        endSlot: i,
+        startTime: slotIndexToTimeLabel(start),
+        endTime: slotIndexToTimeLabel(i),
+        durationMinutes: (i - start) * 30,
+        dayDateKey: day.dateKey,
+        isTomorrow: day.isTomorrow,
+      });
+    } else {
+      i += 1;
+    }
+  }
+
+  return windows;
+}
+
+export function extractOutageReasonLabel(attentionText?: string): string {
+  if (!attentionText) return 'стабілізаційні';
+  const low = attentionText
+    .toLowerCase()
+    .replace(/уникнути\s+екстрених\s+відключень/g, '');
+  if (low.includes('стабілізацій')) return 'стабілізаційні';
+  if (low.includes('екстрен') || low.includes('аварійн')) return 'екстрені';
+  if (low.includes('планов')) return 'планові';
+  return 'стабілізаційні';
+}
+
 export function summarizeDayHours(
   day: DayQueueSchedule,
   queue: QueueId
