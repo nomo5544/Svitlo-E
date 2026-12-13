@@ -691,14 +691,12 @@ export function TelegramSettings({
 
         <div className="border-t border-slate-200 dark:border-slate-800 pt-4 space-y-2 text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
           <div className="font-semibold text-slate-700 dark:text-slate-300">
-            Формат сповіщення (строго 5 рядків):
+            Формат сповіщення (строго 3 рядки):
           </div>
           <div className="p-2.5 rounded-lg bg-slate-100 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 text-[11px] font-mono-tabular leading-relaxed text-slate-800 dark:text-slate-200 space-y-0.5">
-            <div>1. Поточний стан (Світло є / Світла немає)</div>
-            <div>2. увімкнення (вимкнення) о ...</div>
-            <div>3. наступне вимкнення (увімкнення) о ... - ...</div>
-            <div>4. графік на сьогодні</div>
-            <div>5. причина відключення</div>
+            <div>Світло є - вимкнення о ... (або Світло відсутнє - ввімкнення о ...)</div>
+            <div>наступне ввімкнення (вимкнення): ЧЧ:ХХ - ЧЧ:ХХ</div>
+            <div>відключення стабілізаційні / екстрені / планові.</div>
           </div>
         </div>
 

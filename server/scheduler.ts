@@ -8,12 +8,9 @@ import type {
 import {
   computePowerSnapshot,
   expandDayQueueTo48Slots,
-  extractOutageWindows,
-  formatMinutesUk,
   formatQueueLabel,
   getKyivNowParts,
   slotIndexToTimeLabel,
-  summarizeDayHours,
 } from '../src/utils/scheduleMath.ts';
 import { getDtekKremSchedule } from './dtekService.ts';
 import {
@@ -60,18 +57,16 @@ function hashQueueSchedule(schedule: DtekScheduleData, queue: QueueId): string {
 
 export function buildMinimalistTelegramMessage(
   address: SavedAddress | null,
-  schedule: DtekScheduleData | null
+  schedule: DtekScheduleData | null,
+  now = new Date()
 ): string {
-  // 1. Поточний стан
-  let stateLine = 'Світло є';
-  let line2 = 'відключень не заплановано';
-  let line3 = 'відключень не заплановано';
-  let todayScheduleStr = 'відключень немає';
+  let line1 = 'Світло є - відключень не заплановано';
+  let line2 = 'наступне вимкнення: не заплановано';
   let reasonStr = 'стабілізаційні';
 
   if (schedule && address) {
     const queue = address.queue;
-    const kyiv = getKyivNowParts();
+    const kyiv = getKyivNowParts(now);
     const todayDay = schedule.days.find((d) => d.dateKey === kyiv.dateKey) ?? schedule.days[0];
     const todayIdx = todayDay ? schedule.days.indexOf(todayDay) : 0;
     const tomorrowDay = todayIdx >= 0 ? schedule.days[todayIdx + 1] : undefined;
@@ -83,11 +78,11 @@ export function buildMinimalistTelegramMessage(
     const curIdx = kyiv.slotIndex;
     const currentState = combinedSlots[curIdx] ?? 'on';
 
-    stateLine =
+    const stateLabel =
       currentState === 'on'
         ? 'Світло є'
         : currentState === 'off'
-          ? 'Світла немає'
+          ? 'Світло відсутнє'
           : 'Можливе відключення';
 
     // Transition 1 (Immediate next change: off -> on OR on -> off)
@@ -125,37 +120,45 @@ export function buildMinimalistTelegramMessage(
       }
     }
 
-    // 2. увімкнення (вимкнення) о .... (час увімкнення)
+    // 1. Поточний стан - найближча зміна о ...
     if (idx1 !== null && state1 !== null) {
       const isTomorrow1 = idx1 >= 48;
       const when1 = isTomorrow1 ? 'завтра о ' : 'о ';
       const t1 = slotIndexToTimeLabel(idx1 % 48);
-      const action1 = state1 === 'off' ? 'вимкнення' : 'увімкнення';
-      line2 = `${action1} ${when1}${t1}`;
+      const action1 = state1 === 'on' ? 'ввімкнення' : 'вимкнення';
+      line1 = `${stateLabel} - ${action1} ${when1}${t1}`;
+    } else {
+      line1 =
+        currentState === 'on'
+          ? `${stateLabel} - відключень не заплановано`
+          : `${stateLabel} - час ввімкнення невідомий`;
     }
 
-    // 3. час наступного вимкнення (увімкнення), вказано два часи: проміжок часу
+    // 2. наступне ввімкнення / вимкнення: ЧЧ:ХХ - ЧЧ:ХХ
     if (idx2 !== null && state2 !== null) {
       const isTomorrow2 = idx2 >= 48;
-      const when2 = isTomorrow2 ? 'завтра о ' : 'о ';
+      const when2 = isTomorrow2 ? 'завтра ' : '';
       const t2Start = slotIndexToTimeLabel(idx2 % 48);
-      const t2End = idx3 !== null ? slotIndexToTimeLabel(idx3 % 48) : '24:00';
-      const action2 = state2 === 'off' ? 'наступне вимкнення' : 'наступне увімкнення';
-      line3 = `${action2} ${when2}${t2Start} - ${t2End}`;
-    } else if (idx1 !== null && state1 !== null) {
-      const actionNext = state1 === 'off' ? 'наступне вимкнення' : 'наступне увімкнення';
-      line3 = `${actionNext} о ${slotIndexToTimeLabel(idx1 % 48)} - 24:00`;
-    }
-
-    // 4. графіки на сьогодні
-    if (todayDay) {
-      const wins = extractOutageWindows(todayDay, queue).filter((w) => w.kind === 'off');
-      if (wins.length > 0) {
-        todayScheduleStr = wins.map((w) => `${w.startTime}–${w.endTime}`).join(', ');
+      let t2End = '24:00';
+      if (idx3 !== null) {
+        t2End = idx2 < 48 && idx3 === 48 ? '24:00' : slotIndexToTimeLabel(idx3 % 48);
       }
+      const action2 = state2 === 'on' ? 'наступне ввімкнення' : 'наступне вимкнення';
+      line2 = `${action2}: ${when2}${t2Start} - ${t2End}`;
+    } else if (idx1 !== null && state1 !== null) {
+      if (state1 === 'off' || state1 === 'maybe') {
+        line2 = 'наступне ввімкнення: після 24:00 (графік на завтра не опубліковано)';
+      } else {
+        line2 = 'наступне вимкнення: не заплановано';
+      }
+    } else {
+      line2 =
+        currentState === 'on'
+          ? 'наступне вимкнення: не заплановано'
+          : 'наступне ввімкнення: невідомо';
     }
 
-    // 5. причина відключення
+    // 3. Причина відключення
     if (schedule.attentionText) {
       const low = schedule.attentionText
         .toLowerCase()
@@ -171,11 +174,9 @@ export function buildMinimalistTelegramMessage(
   }
 
   const lines = [
-    stateLine,
+    line1,
     line2,
-    line3,
-    todayScheduleStr,
-    reasonStr,
+    `відключення ${reasonStr}.`,
   ];
 
   return lines.map((l) => escapeTelegramHtml(l)).join('\n');

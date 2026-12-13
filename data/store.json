@@ -41,6 +41,14 @@
   "sentAlertKeys": [],
   "logs": [
     {
+      "id": "50e57e69-993c-453b-9fd6-1ca7802cf725",
+      "timestamp": "2026-12-13T16:25:54.567Z",
+      "type": "sync",
+      "title": "Оновлено графік",
+      "message": "Успішна синхронізація розкладу.",
+      "status": "ok"
+    },
+    {
       "id": "init-addr",
       "timestamp": "2026-12-11T21:05:00.000Z",
       "type": "address",
