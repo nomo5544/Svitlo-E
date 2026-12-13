@@ -1,16 +1,19 @@
 import { useState, type FormEvent } from 'react';
 import { ExternalLink, MapPin, Pencil, Plus, Search, Star, Trash2 } from 'lucide-react';
 import { QUEUE_IDS, QueueId, SavedAddress } from '../types/outage.ts';
+import { saveFallbackAddresses } from '../utils/clientScheduleFeed.ts';
 import { formatQueueLabel } from '../utils/scheduleMath.ts';
 
 interface AddressManagerProps {
   addresses: SavedAddress[];
+  standaloneMode?: boolean;
   onRefreshState: () => Promise<void>;
   onSelectAddressForView: (address: SavedAddress) => void;
 }
 
 export function AddressManager({
   addresses,
+  standaloneMode = false,
   onRefreshState,
   onSelectAddressForView,
 }: AddressManagerProps) {
@@ -91,6 +94,52 @@ export function AddressManager({
     setSubmitting(true);
 
     try {
+      if (standaloneMode) {
+        if (!city.trim()) {
+          setFormError('Вкажіть населений пункт (місто, смт або село).');
+          return;
+        }
+        const cleanLabel = label.trim() || city.trim();
+        let nextList: SavedAddress[];
+        if (editingId) {
+          nextList = addresses.map((a) => {
+            if (a.id === editingId) {
+              return {
+                ...a,
+                label: cleanLabel,
+                city: city.trim(),
+                street: street.trim(),
+                house: house.trim(),
+                queue,
+                isPrimary,
+                notificationsEnabled,
+              };
+            }
+            return isPrimary ? { ...a, isPrimary: false } : a;
+          });
+        } else {
+          const base = isPrimary
+            ? addresses.map((a) => ({ ...a, isPrimary: false }))
+            : addresses;
+          const created: SavedAddress = {
+            id: `local-${Date.now()}`,
+            label: cleanLabel,
+            city: city.trim(),
+            street: street.trim(),
+            house: house.trim(),
+            queue,
+            isPrimary: isPrimary || addresses.length === 0,
+            notificationsEnabled,
+            createdAt: new Date().toISOString(),
+          };
+          nextList = [...base, created];
+        }
+        saveFallbackAddresses(nextList);
+        await onRefreshState();
+        resetForm();
+        return;
+      }
+
       const url = editingId ? `/api/addresses/${editingId}` : '/api/addresses';
       const method = editingId ? 'PUT' : 'POST';
       const res = await fetch(url, {
@@ -123,6 +172,17 @@ export function AddressManager({
   }
 
   async function handleToggleNotify(addr: SavedAddress) {
+    if (standaloneMode) {
+      saveFallbackAddresses(
+        addresses.map((a) =>
+          a.id === addr.id
+            ? { ...a, notificationsEnabled: !a.notificationsEnabled }
+            : a
+        )
+      );
+      await onRefreshState();
+      return;
+    }
     await fetch(`/api/addresses/${addr.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -134,6 +194,13 @@ export function AddressManager({
   }
 
   async function handleSetPrimary(addr: SavedAddress) {
+    if (standaloneMode) {
+      saveFallbackAddresses(
+        addresses.map((a) => ({ ...a, isPrimary: a.id === addr.id }))
+      );
+      await onRefreshState();
+      return;
+    }
     await fetch(`/api/addresses/${addr.id}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -143,6 +210,16 @@ export function AddressManager({
   }
 
   async function handleDelete(id: string) {
+    if (standaloneMode) {
+      const remaining = addresses.filter((a) => a.id !== id);
+      if (remaining.length > 0 && !remaining.some((a) => a.isPrimary)) {
+        remaining[0] = { ...remaining[0], isPrimary: true };
+      }
+      saveFallbackAddresses(remaining);
+      if (editingId === id) resetForm();
+      await onRefreshState();
+      return;
+    }
     await fetch(`/api/addresses/${id}`, { method: 'DELETE' });
     if (editingId === id) resetForm();
     await onRefreshState();

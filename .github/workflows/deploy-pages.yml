@@ -36,6 +36,7 @@ jobs:
       - name: Build PWA for GitHub Pages
         env:
           VITE_BASE_PATH: ${{ steps.pages.outputs.base_path }}/
+          VITE_STATIC_PWA: 'true'
         run: npm run build
 
       - name: Upload artifact

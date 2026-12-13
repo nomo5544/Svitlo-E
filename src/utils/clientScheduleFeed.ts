@@ -125,12 +125,20 @@ export function loadPreferredQueue(): QueueId {
   return 'GPV6.2';
 }
 
+export function saveFallbackAddresses(addresses: SavedAddress[]): void {
+  try {
+    window.localStorage.setItem('svitlo_backup_addresses', JSON.stringify(addresses));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function getFallbackAddresses(): SavedAddress[] {
   try {
     const raw = window.localStorage.getItem('svitlo_backup_addresses');
     if (raw) {
       const parsed = JSON.parse(raw) as SavedAddress[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed)) return parsed;
     }
   } catch {
     // ignore

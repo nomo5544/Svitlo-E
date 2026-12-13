@@ -60,7 +60,17 @@ function detectStandalonePwa(): boolean {
   );
 }
 
+function detectStaticHosting(): boolean {
+  if (import.meta.env.VITE_STATIC_PWA === 'true') return true;
+  if (typeof window === 'undefined') return false;
+  return (
+    window.location.hostname.endsWith('.github.io') ||
+    window.location.hostname.endsWith('.pages.dev')
+  );
+}
+
 export default function App() {
+  const isStaticHosting = detectStaticHosting();
   const [activeSection, setActiveSection] = useState<AppSection>(() =>
     parseSectionFromLocation()
   );
@@ -68,7 +78,7 @@ export default function App() {
     detectStandalonePwa()
   );
   const [state, setState] = useState<AppStateResponse | null>(null);
-  const [standaloneMode, setStandaloneMode] = useState(false);
+  const [standaloneMode, setStandaloneMode] = useState(isStaticHosting);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -121,6 +131,27 @@ export default function App() {
   }, []);
 
   const fetchAppState = useCallback(async () => {
+    if (isStaticHosting) {
+      setStandaloneMode(true);
+      try {
+        const directSchedule = await fetchDirectBrowserSchedule();
+        setState(buildStandaloneFallbackState(directSchedule, null));
+        setErrorMessage(null);
+      } catch {
+        const cached = loadCachedSchedule();
+        if (cached) {
+          setState(buildStandaloneFallbackState(cached, null));
+          setErrorMessage(null);
+        } else {
+          setState(buildStandaloneFallbackState(null, 'Не вдалося завантажити графік.'));
+          setErrorMessage('Не вдалося завантажити графік. Перевірте з’єднання з мережею.');
+        }
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     try {
       const res = await fetch('/api/state', { signal: AbortSignal.timeout(12000) });
       const contentType = res.headers.get('content-type') ?? '';
@@ -169,7 +200,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isStaticHosting]);
 
   useEffect(() => {
     void fetchAppState();
@@ -325,8 +356,8 @@ export default function App() {
     await fetchAppState();
   }
 
-  // Show management entry points only in browser when backend is connected (hidden in installed PWA & static mode)
-  const showManagementLinks = !isInstalledPwa && !standaloneMode;
+  // Show management entry points in regular browser view; automatically hidden inside installed PWA
+  const showManagementLinks = !isInstalledPwa;
 
   const managementTabs: Array<{
     id: Exclude<AppSection, 'schedule'>;
@@ -350,7 +381,7 @@ export default function App() {
           <>
             {/* Single-row top controls: Queue + Refresh + Theme */}
             <div className="flex items-center justify-between gap-2">
-              {!standaloneMode && state && state.addresses.length > 0 ? (
+              {state && state.addresses.length > 0 ? (
                 <select
                   aria-label="Черга або адреса"
                   value={activeAddress?.id ?? ''}
@@ -509,42 +540,52 @@ export default function App() {
               </button>
             </div>
 
-            {standaloneMode || !state ? (
-              <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2 text-sm text-slate-600 dark:text-slate-300">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Керування доступне у вебверсії з сервером
-                </h2>
-                <p>
-                  У статичному режимі (наприклад, на GitHub Pages) сервер бази даних не запущено. Для додавання адрес і налаштування Telegram відкрийте вебзастосунок на сервері або налаштуйте секрети у GitHub Actions.
-                </p>
-              </div>
-            ) : (
-              <>
-                {activeSection === 'addresses' && (
-                  <AddressManager
-                    addresses={state.addresses}
-                    onRefreshState={fetchAppState}
-                    onSelectAddressForView={(addr) => {
-                      setSelectedAddressId(addr.id);
-                      navigateSection('schedule');
-                    }}
-                  />
-                )}
+            {activeSection === 'addresses' && state && (
+              <AddressManager
+                addresses={state.addresses}
+                standaloneMode={standaloneMode}
+                onRefreshState={fetchAppState}
+                onSelectAddressForView={(addr) => {
+                  setSelectedAddressId(addr.id);
+                  navigateSection('schedule');
+                }}
+              />
+            )}
 
-                {activeSection === 'telegram' && (
-                  <TelegramSettings
-                    telegram={state.telegram}
-                    addresses={state.addresses}
-                    schedule={state.schedule}
-                    activeAddress={activeAddress}
-                    onRefreshState={fetchAppState}
-                  />
-                )}
+            {activeSection === 'telegram' && (
+              standaloneMode || !state ? (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2.5 text-sm text-slate-600 dark:text-slate-300">
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Налаштування Telegram-бота
+                  </h2>
+                  <p>
+                    На статичному хостингу (GitHub Pages) немає серверного API для збереження токена бота. Для налаштування Telegram у вебпанелі відкрийте вебверсію AI Studio або задайте змінні у GitHub Repository Settings → Secrets and variables → Actions (<code className="font-mono-tabular text-xs">TELEGRAM_BOT_TOKEN</code>, <code className="font-mono-tabular text-xs">TELEGRAM_CHAT_IDS</code>, <code className="font-mono-tabular text-xs">DTEK_QUEUE</code>).
+                  </p>
+                </div>
+              ) : (
+                <TelegramSettings
+                  telegram={state.telegram}
+                  addresses={state.addresses}
+                  schedule={state.schedule}
+                  activeAddress={activeAddress}
+                  onRefreshState={fetchAppState}
+                />
+              )
+            )}
 
-                {activeSection === 'logs' && (
-                  <EventLogPanel logs={state.logs} onClearLogs={handleClearLogs} />
-                )}
-              </>
+            {activeSection === 'logs' && (
+              standaloneMode || !state ? (
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-2 text-sm text-slate-600 dark:text-slate-300">
+                  <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Журнал доступний у серверній версії
+                  </h2>
+                  <p>
+                    Журнал синхронізації та надісланих повідомлень ведеться сервером і доступний у вебверсії AI Studio або в розділі GitHub Actions → DTEK Outage Telegram Alerts.
+                  </p>
+                </div>
+              ) : (
+                <EventLogPanel logs={state.logs} onClearLogs={handleClearLogs} />
+              )
             )}
           </div>
         )}
