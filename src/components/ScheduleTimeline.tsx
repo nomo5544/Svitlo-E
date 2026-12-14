@@ -176,7 +176,7 @@ function DayCompactSchedule({
 
         {/* 24-hour segmented bar (48 half-hour slots with crisp hourly divider lines) */}
         <div
-          className="grid grid-cols-[repeat(24,minmax(0,1fr))] rounded-xl overflow-hidden border border-slate-400/80 dark:border-slate-500/80 bg-slate-100 dark:bg-slate-950"
+          className="grid grid-cols-[repeat(24,minmax(0,1fr))] rounded-md overflow-hidden border border-slate-400/80 dark:border-slate-500/80 bg-slate-100 dark:bg-slate-950"
           role="group"
           aria-label="Візуальна смужка графіка по годинах"
         >
@@ -229,16 +229,20 @@ function DayCompactSchedule({
           })}
         </div>
 
-        {/* Hour scale ticks */}
+        {/* Hour scale ticks (every 2 hours starting from 0) */}
         <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400 px-0.5 leading-none">
           <span>00</span>
-          <span>03</span>
+          <span>02</span>
+          <span>04</span>
           <span>06</span>
-          <span>09</span>
+          <span>08</span>
+          <span>10</span>
           <span>12</span>
-          <span>15</span>
+          <span>14</span>
+          <span>16</span>
           <span>18</span>
-          <span>21</span>
+          <span>20</span>
+          <span>22</span>
           <span>24</span>
         </div>
 
