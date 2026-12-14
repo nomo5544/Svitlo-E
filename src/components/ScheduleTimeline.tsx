@@ -229,8 +229,8 @@ function DayCompactSchedule({
           })}
         </div>
 
-        {/* Hour scale ticks (every 2 hours starting from 0) */}
-        <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono-tabular text-slate-500 dark:text-slate-400 px-0.5 leading-none">
+        {/* Hour scale ticks (0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24) */}
+        <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-mono-tabular text-slate-500 dark:text-slate-400 px-0.5 leading-none pt-0.5">
           <span>00</span>
           <span>02</span>
           <span>04</span>
