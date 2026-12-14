@@ -304,7 +304,7 @@ export async function syncAndEvaluateAlerts(options?: {
       const snap = computePowerSnapshot(schedule.days, addr.queue);
       const eventDate = snap.nextTransitionDateKey || kyiv.dateKey;
 
-      const leadTolerance = 5; // 5-min buffer so runs slightly before :30 don't miss the window
+      const leadTolerance = 10; // 10-min buffer so off-peak cron runs never miss the window
 
       // Single advance warning before outage (off)
       if (

@@ -2,9 +2,8 @@ name: DTEK Outage Telegram Alerts
 
 on:
   schedule:
-    # Runs at :02 and :32 every hour (aligned with DTEK :00/:30 slots).
-    # Uses ~1,440 min/month — fits within GitHub's 2,000 free minutes/month for private repos.
-    - cron: '2,32 * * * *'
+    # Runs 4 times/hour at off-peak minutes (:08, :23, :38, :53) to avoid GitHub's :00/:30 queue delays.
+    - cron: '8,23,38,53 * * * *'
   workflow_dispatch:
     inputs:
       send_test:
