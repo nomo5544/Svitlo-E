@@ -371,7 +371,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col">
-      <main className="flex-1 max-w-[1200px] w-full mx-auto px-3.5 sm:px-6 py-3.5 sm:py-6 space-y-4">
+      <main className="flex-1 max-w-[1200px] w-full mx-auto px-3 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 empty:hidden">
           <OfflineIndicator />
           {activeSection === 'schedule' && <PWAInstallButton />}
@@ -382,24 +382,41 @@ export default function App() {
             {/* Single-row top controls: Queue + Refresh + Theme */}
             <div className="flex items-center justify-between gap-2">
               {state && state.addresses.length > 0 ? (
-                <select
-                  aria-label="Черга або адреса"
-                  value={activeAddress?.id ?? ''}
-                  onChange={(e) => setSelectedAddressId(e.target.value)}
-                  className="min-w-0 flex-1 sm:flex-initial min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500 truncate"
-                >
-                  {state.addresses.map((addr) => (
-                    <option key={addr.id} value={addr.id}>
-                      {addr.label} ({formatQueueLabel(addr.queue)})
-                    </option>
-                  ))}
-                </select>
+                <>
+                  {/* Mobile: queue only (no Дім / address) */}
+                  <select
+                    aria-label="Черга"
+                    value={effectiveQueue}
+                    onChange={(e) => handleSelectQueue(e.target.value as QueueId)}
+                    className="md:hidden min-w-0 flex-1 min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  >
+                    {QUEUE_IDS.map((q) => (
+                      <option key={q} value={q}>
+                        {formatQueueLabel(q)}
+                      </option>
+                    ))}
+                  </select>
+
+                  {/* Desktop: saved addresses + queue */}
+                  <select
+                    aria-label="Черга або адреса"
+                    value={activeAddress?.id ?? ''}
+                    onChange={(e) => setSelectedAddressId(e.target.value)}
+                    className="hidden md:block min-w-0 min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500 truncate"
+                  >
+                    {state.addresses.map((addr) => (
+                      <option key={addr.id} value={addr.id}>
+                        {addr.label} ({formatQueueLabel(addr.queue)})
+                      </option>
+                    ))}
+                  </select>
+                </>
               ) : (
                 <select
                   aria-label="Черга"
                   value={effectiveQueue}
                   onChange={(e) => handleSelectQueue(e.target.value as QueueId)}
-                  className="min-w-0 flex-1 sm:flex-initial min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="min-w-0 flex-1 md:flex-initial min-h-[38px] sm:min-h-[40px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-1 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
                 >
                   {QUEUE_IDS.map((q) => (
                     <option key={q} value={q}>
@@ -414,7 +431,7 @@ export default function App() {
                   type="button"
                   disabled={refreshing}
                   onClick={handleManualRefresh}
-                  className="inline-flex items-center gap-1.5 min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-amber-500 text-xs font-semibold text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-3 sm:px-3.5 py-1.5 rounded-xl bg-slate-900 dark:bg-amber-500 text-xs font-semibold text-white dark:text-slate-950 hover:bg-slate-800 dark:hover:bg-amber-400 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
                 >
                   <RefreshCw
                     className={`w-3.5 h-3.5 shrink-0 ${refreshing ? 'animate-spin' : ''}`}
@@ -426,7 +443,7 @@ export default function App() {
                   type="button"
                   onClick={() => setDarkMode((prev) => !prev)}
                   aria-label="Перемкнути тему"
-                  className="inline-flex items-center gap-1.5 min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] sm:min-h-[40px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
                 >
                   {darkMode ? (
                     <Sun className="w-3.5 h-3.5 shrink-0" />
@@ -440,9 +457,9 @@ export default function App() {
               </div>
             </div>
 
-            {/* Browser-only Management Access (above the fold; hidden in installed PWA & static mode) */}
+            {/* Browser-only Management Access (hidden in installed PWA) */}
             {showManagementLinks && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 px-3 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/80 px-3 py-1.5">
                 <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                   Керування:
                 </span>
@@ -452,7 +469,7 @@ export default function App() {
                       key={id}
                       type="button"
                       onClick={() => navigateSection(id)}
-                      className="inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
+                      className="inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-[36px] px-2.5 sm:px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors whitespace-nowrap"
                     >
                       <Icon className="w-3.5 h-3.5 shrink-0" />
                       <span>{label}</span>
@@ -464,12 +481,12 @@ export default function App() {
 
             {/* Error notice if schedule fetch failed */}
             {errorMessage && (
-              <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/30 p-3.5 flex flex-wrap items-center justify-between gap-3 text-sm text-red-800 dark:text-red-300">
+              <div className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50/80 dark:bg-red-950/30 p-3 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-red-800 dark:text-red-300">
                 <span>{errorMessage}</span>
                 <button
                   type="button"
                   onClick={handleManualRefresh}
-                  className="min-h-[36px] px-3 py-1.5 rounded-lg border border-red-300 dark:border-red-800 text-xs font-medium hover:bg-red-100 dark:hover:bg-red-900/40 whitespace-nowrap"
+                  className="min-h-[34px] px-3 py-1 rounded-lg border border-red-300 dark:border-red-800 text-xs font-medium hover:bg-red-100 dark:hover:bg-red-900/40 whitespace-nowrap"
                 >
                   Спробувати ще раз
                 </button>
