@@ -38,20 +38,14 @@ interface ScheduleTimelineProps {
 
 type IntervalViewMode = 'off' | 'on';
 
-function getStripSlotClass(state: HalfHourPowerState, isCurrent: boolean): string {
+function getStripSlotClass(state: HalfHourPowerState): string {
   if (state === 'off') {
-    return isCurrent
-      ? 'bg-red-600 dark:bg-red-500 ring-2 ring-slate-950 dark:ring-white z-10'
-      : 'bg-red-600 dark:bg-red-500';
+    return 'bg-red-600 dark:bg-red-500';
   }
   if (state === 'maybe') {
-    return isCurrent
-      ? 'bg-amber-400 dark:bg-amber-400 ring-2 ring-slate-950 dark:ring-white z-10'
-      : 'bg-amber-400 dark:bg-amber-400';
+    return 'bg-amber-400 dark:bg-amber-400';
   }
-  return isCurrent
-    ? 'bg-emerald-500/45 dark:bg-emerald-500/50 ring-2 ring-slate-950 dark:ring-white z-10'
-    : 'bg-emerald-500/20 dark:bg-emerald-500/25';
+  return 'bg-emerald-500/20 dark:bg-emerald-500/25';
 }
 
 function getSlotLabel(state: HalfHourPowerState): string {
@@ -148,41 +142,41 @@ function DayCompactSchedule({
         </div>
       </div>
 
-      {/* Visual 24-Hour Strip with Hourly Divisions & Active Time Marker */}
-      <div className="space-y-2">
-        {/* Top marker indicator row aligned to 24 hours */}
-        <div className="grid grid-cols-[repeat(24,minmax(0,1fr))] items-end h-5">
-          {Array.from({ length: 24 }, (_, hour) => {
-            const isCurHour = isCurrentDay && currentHourIndex === hour;
-            const isSecondHalf = isCurHour && kyivSlotIndex % 2 === 1;
+      {/* Visual 24-Hour Strip with Crisp Hourly Divisions & Single Active Time Marker */}
+      <div className="space-y-1.5">
+        {/* Top marker indicator row aligned to 48 half-hour slots so arrow sits directly over the single line */}
+        <div className="grid grid-cols-[repeat(48,minmax(0,1fr))] items-end h-5">
+          {Array.from({ length: 48 }, (_, slotIdx) => {
+            const isCurSlot = isCurrentDay && kyivSlotIndex === slotIdx;
+            const alignClass =
+              slotIdx <= 1
+                ? 'left-0'
+                : slotIdx >= 46
+                  ? 'right-0'
+                  : 'left-1/2 -translate-x-1/2';
             return (
-              <div
-                key={hour}
-                className="relative flex flex-col items-center justify-end h-full"
-              >
-                {isCurHour && (
-                  <div
-                    className={`flex flex-col items-center ${
-                      isSecondHalf ? 'translate-x-1/4' : '-translate-x-1/4'
-                    }`}
-                  >
-                    <span className="text-[10px] font-mono-tabular font-bold text-slate-950 dark:text-white leading-none whitespace-nowrap">
+              <div key={slotIdx} className="relative h-full">
+                {isCurSlot && (
+                  <>
+                    <span
+                      className={`absolute bottom-[6px] text-[10px] font-mono-tabular font-bold text-slate-950 dark:text-white leading-none whitespace-nowrap ${alignClass}`}
+                    >
                       {kyivTimeLabel}
                     </span>
                     <span
                       aria-hidden="true"
-                      className="mt-0.5 w-0 h-0 border-l-[4px] border-r-[4px] border-t-[5px] border-l-transparent border-r-transparent border-t-slate-950 dark:border-t-white"
+                      className="absolute bottom-0 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[4px] border-r-[4px] border-t-[5px] border-l-transparent border-r-transparent border-t-slate-950 dark:border-t-white"
                     />
-                  </div>
+                  </>
                 )}
               </div>
             );
           })}
         </div>
 
-        {/* 24-hour segmented bar (48 half-hour slots with crisp hourly dividers) */}
+        {/* 24-hour segmented bar (48 half-hour slots with crisp hourly divider lines) */}
         <div
-          className="grid grid-cols-[repeat(24,minmax(0,1fr))] rounded-xl overflow-hidden border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-950"
+          className="grid grid-cols-[repeat(24,minmax(0,1fr))] rounded-xl overflow-hidden border border-slate-400/80 dark:border-slate-500/80 bg-slate-100 dark:bg-slate-950"
           role="group"
           aria-label="Візуальна смужка графіка по годинах"
         >
@@ -193,7 +187,7 @@ function DayCompactSchedule({
             const s2 = slots[s2Idx];
             const isCur1 = isCurrentDay && kyivSlotIndex === s1Idx;
             const isCur2 = isCurrentDay && kyivSlotIndex === s2Idx;
-            const isInspected = activeHour === hour;
+            const isUserInspected = inspectedHour === hour;
             const hLabel = String(hour).padStart(2, '0');
 
             return (
@@ -204,35 +198,29 @@ function DayCompactSchedule({
                   setInspectedHour((prev) => (prev === hour ? null : hour))
                 }
                 aria-label={`${hLabel}:00–${String(hour + 1).padStart(2, '0')}:00`}
-                className={`relative h-12 flex border-r last:border-r-0 border-slate-300/80 dark:border-slate-700/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
-                  isInspected
-                    ? 'ring-2 ring-inset ring-slate-900/70 dark:ring-white/80'
+                className={`relative h-12 flex border-r-[1.5px] last:border-r-0 border-slate-950/60 dark:border-white/55 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 ${
+                  isUserInspected
+                    ? 'ring-2 ring-inset ring-slate-900/80 dark:ring-white/85'
                     : ''
                 }`}
               >
                 <span
-                  className={`relative flex-1 h-full transition-colors ${getStripSlotClass(
-                    s1,
-                    isCur1
-                  )}`}
+                  className={`relative flex-1 h-full transition-colors ${getStripSlotClass(s1)}`}
                 >
                   {isCur1 && (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-0.5 bg-slate-950 dark:bg-white"
+                      className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-0.5 bg-slate-950 dark:bg-white z-10"
                     />
                   )}
                 </span>
                 <span
-                  className={`relative flex-1 h-full border-l border-slate-900/10 dark:border-white/10 transition-colors ${getStripSlotClass(
-                    s2,
-                    isCur2
-                  )}`}
+                  className={`relative flex-1 h-full border-l border-slate-900/10 dark:border-white/10 transition-colors ${getStripSlotClass(s2)}`}
                 >
                   {isCur2 && (
                     <span
                       aria-hidden="true"
-                      className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-0.5 bg-slate-950 dark:bg-white"
+                      className="absolute inset-y-0 left-1/2 -translate-x-1/2 w-0.5 bg-slate-950 dark:bg-white z-10"
                     />
                   )}
                 </span>
