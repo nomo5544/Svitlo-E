@@ -37,13 +37,56 @@
   },
   "lastContentHash": null,
   "lastQueueSnapshots": {
-    "GPV6.2": "ac9187640d8062eb751c24e3d0ba526972c10f0be23a7604d4cb60b6ffb088f5"
+    "GPV6.2": "ad40153bb5a17c442755bda86be74064931c971617fac481e2315eb204e8c5ba"
   },
   "lastPowerStates": {
     "GPV6.2": "off"
   },
   "sentAlertKeys": [],
   "logs": [
+    {
+      "id": "5a99adfc-c347-44ea-8e97-e8e432eb827f",
+      "timestamp": "2026-12-16T20:30:27.077Z",
+      "type": "sync",
+      "title": "Оновлено графік",
+      "message": "Успішна синхронізація розкладу.",
+      "status": "ok"
+    },
+    {
+      "id": "f7d24797-dd59-4d3a-83e0-3fec204b139c",
+      "timestamp": "2026-12-16T20:29:33.228Z",
+      "type": "telegram_sent",
+      "title": "Повідомлення про зміну графіка (усім)",
+      "message": "Надіслано в чат 889670127.",
+      "addressLabel": "Дім",
+      "status": "ok"
+    },
+    {
+      "id": "b9e65829-b299-489d-b5f4-4d3487d166cc",
+      "timestamp": "2026-12-16T20:29:33.087Z",
+      "type": "telegram_sent",
+      "title": "Повідомлення про зміну графіка (усім)",
+      "message": "Надіслано в чат 562327892.",
+      "addressLabel": "Дім",
+      "status": "ok"
+    },
+    {
+      "id": "e0d1861b-96c7-4461-99e5-2440fbf75add",
+      "timestamp": "2026-12-16T20:29:32.852Z",
+      "type": "schedule_change",
+      "title": "Змінено графік (Черга 6.2)",
+      "message": "Оновився розклад для адреси «Дім».",
+      "addressLabel": "Дім",
+      "status": "warn"
+    },
+    {
+      "id": "a2b6d99d-e959-4158-9f2e-00e79537bc83",
+      "timestamp": "2026-12-16T20:29:32.754Z",
+      "type": "sync",
+      "title": "Оновлено графік",
+      "message": "Успішна синхронізація розкладу.",
+      "status": "ok"
+    },
     {
       "id": "4a391371-e460-4ca3-8ff1-375dd9c5c4d9",
       "timestamp": "2026-12-13T18:01:19.858Z",

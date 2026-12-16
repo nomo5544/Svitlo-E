@@ -30,8 +30,7 @@ import {
 interface ScheduleTimelineProps {
   schedule: DtekScheduleData | null;
   selectedQueue: QueueId;
-  activeAddressTitle: string | null;
-  activeAddressDetails: string | null;
+  dayViewMode?: 'today' | 'tomorrow';
   onSelectQueue: (queue: QueueId) => void;
   nowTick: Date;
 }
@@ -229,8 +228,8 @@ function DayCompactSchedule({
           })}
         </div>
 
-        {/* Hour scale ticks with micro-tuned padding */}
-        <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-mono-tabular text-slate-500 dark:text-slate-400 px-[1px] leading-none pt-0.5">
+        {/* Hour scale ticks with crisp legible font */}
+        <div className="flex items-center justify-between text-[9px] sm:text-[10px] font-display font-semibold tabular-nums text-slate-700 dark:text-slate-200 px-[1px] leading-none pt-0.5">
           <span>00</span>
           <span>02</span>
           <span>04</span>
@@ -371,13 +370,11 @@ function DayCompactSchedule({
 export function ScheduleTimeline({
   schedule,
   selectedQueue,
-  activeAddressTitle,
-  activeAddressDetails,
+  dayViewMode = 'today',
   onSelectQueue,
   nowTick,
 }: ScheduleTimelineProps) {
   const [intervalMode, setIntervalMode] = useState<IntervalViewMode>('off');
-  const [selectedDayIdx, setSelectedDayIdx] = useState<number>(0);
   const [showAllQueues, setShowAllQueues] = useState(false);
 
   if (!schedule) {
@@ -400,9 +397,14 @@ export function ScheduleTimeline({
   const snapshot = computePowerSnapshot(schedule.days, selectedQueue, nowTick);
   const reasonLabel = extractOutageReasonLabel(schedule.attentionText);
 
-  const safeDayIdx =
-    selectedDayIdx < schedule.days.length ? selectedDayIdx : 0;
-  const activeDay = schedule.days[safeDayIdx] ?? schedule.days[0];
+  const todayDay =
+    schedule.days.find((d) => d.dateKey === kyivNow.dateKey) ??
+    schedule.days.find((d) => d.isToday) ??
+    schedule.days[0];
+  const tomorrowDay =
+    schedule.days.find((d) => d.dateKey > kyivNow.dateKey || d.isTomorrow) ?? null;
+  const activeDay =
+    dayViewMode === 'tomorrow' && tomorrowDay ? tomorrowDay : todayDay;
 
   // Compute subsequent window after the next transition for quick 1-screen clarity
   const nextSubsequentLine = (() => {
@@ -490,25 +492,7 @@ export function ScheduleTimeline({
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-4">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-              {activeAddressTitle && (
-                <>
-                  <span className="hidden md:inline font-medium text-slate-700 dark:text-slate-300">
-                    {activeAddressTitle}
-                  </span>
-                  <span className="hidden md:inline" aria-hidden="true">
-                    ·
-                  </span>
-                </>
-              )}
-              {activeAddressDetails && (
-                <>
-                  <span className="hidden md:inline">{activeAddressDetails}</span>
-                  <span className="hidden md:inline" aria-hidden="true">
-                    ·
-                  </span>
-                </>
-              )}
-              <span className="font-medium text-slate-700 dark:text-slate-300 md:font-normal md:text-slate-500 md:dark:text-slate-400">
+              <span className="font-medium text-slate-700 dark:text-slate-300">
                 {formatQueueLabel(selectedQueue)}
               </span>
               <span aria-hidden="true">·</span>
@@ -571,30 +555,11 @@ export function ScheduleTimeline({
           </div>
         </div>
 
-        {/* Day Switcher (Today / Tomorrow when available) */}
-        {schedule.days.length > 1 && (
-          <div className="flex items-center gap-1.5 border-t border-slate-200 dark:border-slate-800 pt-2.5 sm:pt-3">
-            {schedule.days.map((d, idx) => (
-              <button
-                key={d.dateKey}
-                type="button"
-                onClick={() => setSelectedDayIdx(idx)}
-                className={`min-h-[34px] sm:min-h-[38px] px-3.5 py-1 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                  safeDayIdx === idx
-                    ? 'bg-slate-900 dark:bg-amber-500 text-white dark:text-slate-950'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
-                }`}
-              >
-                {d.isToday ? 'Сьогодні' : d.isTomorrow ? 'Завтра' : d.dateLabel}
-              </button>
-            ))}
-          </div>
-        )}
-
         {/* Active Day Strip + Interval Views */}
         {activeDay && (
           <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 sm:pt-3">
             <DayCompactSchedule
+              key={activeDay.dateKey}
               day={activeDay}
               queue={selectedQueue}
               kyivDateKey={kyivNow.dateKey}
@@ -641,21 +606,21 @@ export function ScheduleTimeline({
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
                   <th className="py-2 pr-3 font-medium whitespace-nowrap">Черга</th>
                   <th className="py-2 pr-3 font-medium whitespace-nowrap">Стан</th>
-                  <th className="py-2 pr-3 font-medium">Відключення сьогодні</th>
+                  <th className="py-2 pr-3 font-medium">
+                    Відключення {dayViewMode === 'tomorrow' && tomorrowDay ? 'завтра' : 'сьогодні'}
+                  </th>
                   <th className="py-2 text-right font-medium whitespace-nowrap">Без світла</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {QUEUE_IDS.map((q) => {
-                  const todayDay =
-                    schedule.days.find((d) => d.dateKey === kyivNow.dateKey) ??
-                    schedule.days[0];
+                  const targetDay = activeDay ?? schedule.days[0];
                   const qSnap = computePowerSnapshot(schedule.days, q, nowTick);
-                  const offWins = todayDay
-                    ? extractOutageWindows(todayDay, q).filter((w) => w.kind === 'off')
+                  const offWins = targetDay
+                    ? extractOutageWindows(targetDay, q).filter((w) => w.kind === 'off')
                     : [];
-                  const summary = todayDay
-                    ? summarizeDayHours(todayDay, q)
+                  const summary = targetDay
+                    ? summarizeDayHours(targetDay, q)
                     : { offHours: 0, maybeHours: 0, onHours: 24 };
                   const isSelected = q === selectedQueue;
 
