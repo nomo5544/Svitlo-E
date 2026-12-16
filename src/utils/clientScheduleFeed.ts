@@ -163,31 +163,28 @@ export function loadPreferredRegion(): ScheduleRegion {
 
 export function savePreferredQueue(
   queue: QueueId,
-  region?: ScheduleRegion
+  region: ScheduleRegion
 ): void {
   try {
-    window.localStorage.setItem(CACHED_QUEUE_KEY, queue);
-    if (region) {
-      window.localStorage.setItem(`${CACHED_REGION_QUEUE_PREFIX}${region}`, queue);
-    }
+    window.localStorage.setItem(`${CACHED_REGION_QUEUE_PREFIX}${region}`, queue);
   } catch {
     // ignore
   }
 }
 
-export function loadPreferredQueue(region?: ScheduleRegion): QueueId {
+export function loadPreferredQueue(region: ScheduleRegion): QueueId {
   try {
-    if (region) {
-      const regionSpecific = window.localStorage.getItem(
-        `${CACHED_REGION_QUEUE_PREFIX}${region}`
-      );
-      if (isValidQueueId(regionSpecific)) {
-        return regionSpecific;
-      }
+    const regionSpecific = window.localStorage.getItem(
+      `${CACHED_REGION_QUEUE_PREFIX}${region}`
+    );
+    if (isValidQueueId(regionSpecific)) {
+      return regionSpecific;
     }
-    const raw = window.localStorage.getItem(CACHED_QUEUE_KEY);
-    if (isValidQueueId(raw)) {
-      return raw;
+    if (region === 'kyiv-region') {
+      const legacy = window.localStorage.getItem(CACHED_QUEUE_KEY);
+      if (isValidQueueId(legacy) && /^GPV[1-6]\.[12]$/.test(legacy)) {
+        return legacy;
+      }
     }
   } catch {
     // ignore

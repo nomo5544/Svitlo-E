@@ -44,14 +44,11 @@ function detectStaticHosting(): boolean {
 
 function resolveQueueForSchedule(
   preferred: QueueId,
-  region: ScheduleRegion,
   nextSchedule: DtekScheduleData | null
 ): QueueId {
   const available = nextSchedule?.availableQueues;
   if (available && available.length > 0) {
     if (available.includes(preferred)) return preferred;
-    const regionSaved = loadPreferredQueue(region);
-    if (available.includes(regionSaved)) return regionSaved;
     return available[0];
   }
   return preferred;
@@ -75,11 +72,7 @@ export default function App() {
   const [selectedQueue, setSelectedQueue] = useState<QueueId>(() => {
     const initialRegion = loadPreferredRegion();
     const cached = loadCachedSchedule(initialRegion);
-    return resolveQueueForSchedule(
-      loadPreferredQueue(initialRegion),
-      initialRegion,
-      cached
-    );
+    return resolveQueueForSchedule(loadPreferredQueue(initialRegion), cached);
   });
   const [dayViewMode, setDayViewMode] = useState<'today' | 'tomorrow'>('today');
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
@@ -110,13 +103,12 @@ export default function App() {
       saveCachedSchedule(nextSchedule, targetRegion);
       setSchedule(nextSchedule);
       setErrorMessage(null);
-      setSelectedQueue((prev) => {
-        const resolved = resolveQueueForSchedule(prev, targetRegion, nextSchedule);
-        if (resolved !== prev) {
-          savePreferredQueue(resolved, targetRegion);
-        }
-        return resolved;
-      });
+      const savedForRegion = loadPreferredQueue(targetRegion);
+      const resolved = resolveQueueForSchedule(savedForRegion, nextSchedule);
+      setSelectedQueue(resolved);
+      if (resolved !== savedForRegion) {
+        savePreferredQueue(resolved, targetRegion);
+      }
     },
     []
   );
@@ -214,18 +206,18 @@ export default function App() {
     setTomorrowNotice(null);
     setErrorMessage(null);
 
+    const savedForNext = loadPreferredQueue(nextRegion);
     const cached = loadCachedSchedule(nextRegion);
     if (cached) {
       setSchedule(cached);
-      const nextQ = resolveQueueForSchedule(
-        selectedQueueRef.current,
-        nextRegion,
-        cached
-      );
+      const nextQ = resolveQueueForSchedule(savedForNext, cached);
       setSelectedQueue(nextQ);
-      savePreferredQueue(nextQ, nextRegion);
+      if (nextQ !== savedForNext) {
+        savePreferredQueue(nextQ, nextRegion);
+      }
       setLoading(false);
     } else {
+      setSelectedQueue(savedForNext);
       setSchedule(null);
       setLoading(true);
     }
@@ -325,7 +317,7 @@ export default function App() {
       (d) => d.dateKey > kyivTodayKey || d.isTomorrow
     );
     if (!tomorrowDay) return false;
-    const resolvedQ = resolveQueueForSchedule(queue, region, nextSchedule);
+    const resolvedQ = resolveQueueForSchedule(queue, nextSchedule);
     return Object.keys(tomorrowDay.queues?.[resolvedQ] ?? {}).length > 0;
   }
 
