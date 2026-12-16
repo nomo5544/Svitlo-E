@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -63,6 +64,7 @@ function DayCompactSchedule({
   kyivTimeLabel,
   intervalMode,
   onChangeIntervalMode,
+  countdownNode,
 }: {
   day: DayQueueSchedule;
   queue: QueueId;
@@ -71,6 +73,7 @@ function DayCompactSchedule({
   kyivTimeLabel: string;
   intervalMode: IntervalViewMode;
   onChangeIntervalMode: (mode: IntervalViewMode) => void;
+  countdownNode: ReactNode;
 }) {
   const slots = useMemo(
     () => expandDayQueueTo48Slots(day.queues?.[queue]),
@@ -294,6 +297,11 @@ function DayCompactSchedule({
         </div>
       </div>
 
+      {/* Countdown Block positioned right below the 24h strip */}
+      <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 sm:pt-3">
+        {countdownNode}
+      </div>
+
       {/* Compact Interval Mode Toggle + Intervals List (no heading, no colored squares/explanations) */}
       <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 sm:pt-3 space-y-2">
         <div
@@ -502,76 +510,67 @@ export function ScheduleTimeline({
 
   const StatusIcon = statusMeta.Icon;
 
+  const countdownBlock = (
+    <div className="flex items-center justify-between gap-4 h-[42px] sm:h-[48px]">
+      <div className="space-y-0.5 min-w-0">
+        <div className="flex items-baseline gap-x-1.5 sm:gap-x-2 h-6 sm:h-7 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
+          <span className="inline-flex items-center gap-1 shrink-0">
+            <Clock className="w-3 h-3 shrink-0" />
+            <span>
+              {snapshot.nextTransitionKind === 'to_off'
+                ? `Вимкнення ${snapshot.nextTransitionIsTomorrow ? 'завтра ' : ''}о ${snapshot.nextTransitionAtTime}`
+                : snapshot.nextTransitionKind === 'to_on'
+                  ? `Ввімкнення ${snapshot.nextTransitionIsTomorrow ? 'завтра ' : ''}о ${snapshot.nextTransitionAtTime}`
+                  : 'Змін до кінця доби немає'}
+            </span>
+          </span>
+          {snapshot.nextTransitionInMinutes !== null && (
+            <span className="text-sm sm:text-xl font-bold font-mono-tabular text-slate-900 dark:text-slate-100 truncate">
+              через {formatMinutesUk(snapshot.nextTransitionInMinutes)}
+            </span>
+          )}
+        </div>
+        <div className="h-[16px] sm:h-[18px] text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 font-mono-tabular truncate">
+          {nextSubsequentLine ?? '\u00A0'}
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-2.5 sm:space-y-4">
-      {/* Compact Primary Card: Current Status + 24h Strip + Interval Views */}
+      {/* Compact Primary Card: Current Status -> 24h Strip -> Countdown -> Interval Views */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-5 space-y-2.5 sm:space-y-4">
-        {/* Status & Countdown (fixed height across queues/regions) */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-4">
-          <div className="space-y-1 min-w-0">
-            <div className="flex items-center gap-x-1.5 h-4 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
-              <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
-                {(schedule.region ?? region) === 'kyiv-city' ? 'Київ' : 'Область'} · {formatQueueLabel(selectedQueue)}
-              </span>
-              <span aria-hidden="true">·</span>
-              <span className="truncate">відключення {reasonLabel}</span>
-            </div>
-
-            <div className="flex items-center justify-between gap-3 h-7 sm:h-9">
-              <div className="flex items-center gap-2 min-w-0">
-                <StatusIcon className={`w-6 h-6 sm:w-7 sm:h-7 shrink-0 ${statusMeta.colorClass}`} />
-                <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
-                  {statusMeta.label}
-                </h1>
-              </div>
-
-              {/* Compact Kyiv clock aligned on status row on mobile */}
-              <div className="md:hidden text-right shrink-0 whitespace-nowrap">
-                <span className="text-[10px] text-slate-500 dark:text-slate-400 mr-1">
-                  Київ
-                </span>
-                <span className="text-sm font-semibold font-mono-tabular text-slate-900 dark:text-slate-100">
-                  {kyivTimeLabel}
-                </span>
-              </div>
-            </div>
+        {/* Status Header Block */}
+        <div className="space-y-1 min-w-0">
+          <div className="flex items-center gap-x-1.5 h-4 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
+            <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
+              {(schedule.region ?? region) === 'kyiv-city' ? 'Київ' : 'Область'} · {formatQueueLabel(selectedQueue)}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="truncate">відключення {reasonLabel}</span>
           </div>
 
-          {/* Countdown & Next Window (fixed height even when no subsequent change) */}
-          <div className="flex items-center justify-between md:justify-end gap-4 sm:gap-6 border-t md:border-t-0 md:border-l border-slate-200 dark:border-slate-800 pt-2 md:pt-0 md:pl-6 h-[50px] sm:h-[52px]">
-            <div className="space-y-0.5 min-w-0">
-              <div className="flex items-baseline gap-x-1.5 sm:gap-x-2 h-6 sm:h-7 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
-                <span className="inline-flex items-center gap-1 shrink-0">
-                  <Clock className="w-3 h-3 shrink-0" />
-                  <span>
-                    {snapshot.nextTransitionKind === 'to_off'
-                      ? `Вимкнення ${snapshot.nextTransitionIsTomorrow ? 'завтра ' : ''}о ${snapshot.nextTransitionAtTime}`
-                      : snapshot.nextTransitionKind === 'to_on'
-                        ? `Ввімкнення ${snapshot.nextTransitionIsTomorrow ? 'завтра ' : ''}о ${snapshot.nextTransitionAtTime}`
-                        : 'Змін до кінця доби немає'}
-                  </span>
-                </span>
-                {snapshot.nextTransitionInMinutes !== null && (
-                  <span className="text-sm sm:text-xl font-bold font-mono-tabular text-slate-900 dark:text-slate-100 truncate">
-                    через {formatMinutesUk(snapshot.nextTransitionInMinutes)}
-                  </span>
-                )}
-              </div>
-              <div className="h-[16px] sm:h-[18px] text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 font-mono-tabular truncate">
-                {nextSubsequentLine ?? '\u00A0'}
-              </div>
+          <div className="flex items-center justify-between gap-3 h-7 sm:h-9">
+            <div className="flex items-center gap-2 min-w-0">
+              <StatusIcon className={`w-6 h-6 sm:w-7 sm:h-7 shrink-0 ${statusMeta.colorClass}`} />
+              <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+                {statusMeta.label}
+              </h1>
             </div>
 
-            <div className="hidden md:block text-right shrink-0">
-              <div className="text-[11px] text-slate-500 dark:text-slate-400">Київ</div>
-              <div className="text-lg font-semibold font-mono-tabular text-slate-900 dark:text-slate-100">
+            <div className="text-right shrink-0 whitespace-nowrap">
+              <span className="text-[10px] sm:text-xs text-slate-500 dark:text-slate-400 mr-1">
+                Київ
+              </span>
+              <span className="text-sm sm:text-lg font-semibold font-mono-tabular text-slate-900 dark:text-slate-100">
                 {kyivTimeLabel}
-              </div>
+              </span>
             </div>
           </div>
         </div>
 
-        {/* Active Day Strip + Interval Views */}
+        {/* Active Day Strip (directly below Світло є / Світло відсутнє) + Countdown + Interval Views */}
         {activeDay && (
           <div className="border-t border-slate-200 dark:border-slate-800 pt-2.5 sm:pt-3">
             <DayCompactSchedule
@@ -583,6 +582,7 @@ export function ScheduleTimeline({
               kyivTimeLabel={kyivTimeLabel}
               intervalMode={intervalMode}
               onChangeIntervalMode={setIntervalMode}
+              countdownNode={countdownBlock}
             />
           </div>
         )}

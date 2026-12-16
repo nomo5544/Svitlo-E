@@ -219,21 +219,5 @@ export function buildStandaloneFallbackState(
   return {
     schedule,
     scheduleError: error,
-    addresses: [],
-    telegram: {
-      enabled: false,
-      hasBotToken: false,
-      botTokenMasked: '',
-      botUsername: null,
-      chatId: '',
-      recipients: [],
-      leadMinutes: 30,
-      restoreLeadMinutes: 30,
-      notifyOnScheduleChange: false,
-      notifyOnPowerRestore: false,
-      pollIntervalMinutes: 5,
-    },
-    logs: [],
-    nextPollAt: null,
   };
 }
