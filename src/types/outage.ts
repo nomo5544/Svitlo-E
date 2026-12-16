@@ -1,3 +1,5 @@
+export type ScheduleRegion = 'kyiv-city' | 'kyiv-region';
+
 export const QUEUE_IDS = [
   'GPV1.1',
   'GPV1.2',
@@ -13,7 +15,7 @@ export const QUEUE_IDS = [
   'GPV6.2',
 ] as const;
 
-export type QueueId = (typeof QUEUE_IDS)[number];
+export type QueueId = string;
 
 export type HourSlotState =
   | 'yes'
@@ -36,6 +38,7 @@ export interface DayQueueSchedule {
 }
 
 export interface DtekScheduleData {
+  region?: ScheduleRegion;
   source: 'dtek-direct' | 'dtek-mirror';
   sourceLabel: string;
   lastFetchedAt: string;
@@ -44,6 +47,7 @@ export interface DtekScheduleData {
   contentHash: string;
   todayTimestamp: number;
   days: DayQueueSchedule[];
+  availableQueues?: QueueId[];
   queueNames: Record<QueueId, string>;
 }
 

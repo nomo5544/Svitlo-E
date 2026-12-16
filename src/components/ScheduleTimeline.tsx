@@ -13,6 +13,7 @@ import {
   HalfHourPowerState,
   QUEUE_IDS,
   QueueId,
+  ScheduleRegion,
 } from '../types/outage.ts';
 import {
   computePowerSnapshot,
@@ -29,6 +30,7 @@ import {
 
 interface ScheduleTimelineProps {
   schedule: DtekScheduleData | null;
+  region?: ScheduleRegion;
   selectedQueue: QueueId;
   dayViewMode?: 'today' | 'tomorrow';
   onSelectQueue: (queue: QueueId) => void;
@@ -114,15 +116,15 @@ function DayCompactSchedule({
 
   return (
     <div className="space-y-2.5 sm:space-y-4">
-      {/* Summary Header */}
-      <div className="flex flex-wrap items-baseline justify-between gap-1.5">
-        <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
+      {/* Summary Header (fixed single-line height) */}
+      <div className="flex items-center justify-between gap-2 h-5">
+        <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate min-w-0">
           {day.isToday ? 'Сьогодні' : day.isTomorrow ? 'Завтра' : day.dateLabel}
           <span className="ml-1.5 text-[11px] sm:text-xs font-normal text-slate-500 dark:text-slate-400">
             {day.dateLabel}
           </span>
         </div>
-        <div className="flex items-center gap-2 text-[11px] sm:text-xs font-mono-tabular text-slate-600 dark:text-slate-400">
+        <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-mono-tabular text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">
           <span className="text-emerald-700 dark:text-emerald-400 font-medium">
             Є: {summary.onHours} год
           </span>
@@ -245,45 +247,51 @@ function DayCompactSchedule({
           <span>24</span>
         </div>
 
-        {/* Active / Tapped Hour Readout */}
-        {activeHour !== null && inspectedS1 && inspectedS2 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300">
-            <div className="font-mono-tabular font-medium text-slate-900 dark:text-slate-100">
-              {String(activeHour).padStart(2, '0')}:00–
-              {String(activeHour + 1).padStart(2, '0')}:00
-              {isCurrentDay && activeHour === currentHourIndex && (
-                <span className="ml-2 text-amber-700 dark:text-amber-400">
-                  · Поточна година
-                </span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 font-mono-tabular">
-              {inspectedS1 === inspectedS2 ? (
-                <span
-                  className={
-                    inspectedS1 === 'off'
-                      ? 'text-red-700 dark:text-red-400 font-medium'
-                      : inspectedS1 === 'maybe'
-                        ? 'text-amber-700 dark:text-amber-400 font-medium'
-                        : 'text-emerald-700 dark:text-emerald-400 font-medium'
-                  }
-                >
-                  {getSlotLabel(inspectedS1)}
-                </span>
-              ) : (
-                <>
-                  <span>
-                    :00–:30 {inspectedS1 === 'off' ? 'немає' : inspectedS1 === 'maybe' ? 'можл.' : 'є'}
+        {/* Active / Tapped Hour Readout (fixed single-line height across all days/queues) */}
+        <div className="flex items-center justify-between gap-2 h-5 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap overflow-hidden">
+          {activeHour !== null && inspectedS1 && inspectedS2 ? (
+            <>
+              <div className="font-mono-tabular font-medium text-slate-900 dark:text-slate-100 truncate">
+                {String(activeHour).padStart(2, '0')}:00–
+                {String(activeHour + 1).padStart(2, '0')}:00
+                {isCurrentDay && activeHour === currentHourIndex && (
+                  <span className="ml-2 text-amber-700 dark:text-amber-400">
+                    · Поточна година
                   </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    :30–:00 {inspectedS2 === 'off' ? 'немає' : inspectedS2 === 'maybe' ? 'можл.' : 'є'}
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 sm:gap-2 font-mono-tabular shrink-0">
+                {inspectedS1 === inspectedS2 ? (
+                  <span
+                    className={
+                      inspectedS1 === 'off'
+                        ? 'text-red-700 dark:text-red-400 font-medium'
+                        : inspectedS1 === 'maybe'
+                          ? 'text-amber-700 dark:text-amber-400 font-medium'
+                          : 'text-emerald-700 dark:text-emerald-400 font-medium'
+                    }
+                  >
+                    {getSlotLabel(inspectedS1)}
                   </span>
-                </>
-              )}
-            </div>
-          </div>
-        )}
+                ) : (
+                  <>
+                    <span>
+                      :00–:30 {inspectedS1 === 'off' ? 'немає' : inspectedS1 === 'maybe' ? 'можл.' : 'є'}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      :30–:00 {inspectedS2 === 'off' ? 'немає' : inspectedS2 === 'maybe' ? 'можл.' : 'є'}
+                    </span>
+                  </>
+                )}
+              </div>
+            </>
+          ) : (
+            <span className="text-slate-400 dark:text-slate-500 truncate">
+              Натисніть на годину, щоб переглянути деталі
+            </span>
+          )}
+        </div>
       </div>
 
       {/* Compact Interval Mode Toggle + Intervals List (no heading, no colored squares/explanations) */}
@@ -321,47 +329,49 @@ function DayCompactSchedule({
           </button>
         </div>
 
-        {visibleIntervals.length === 0 ? (
-          <div className="py-2 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
-            {intervalMode === 'off'
-              ? 'Відключень на цю добу не заплановано.'
-              : 'Годин зі світлом на цю добу не заплановано.'}
-          </div>
-        ) : (
-          <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
-            {visibleIntervals.map((item) => {
-              const isActive =
-                isCurrentDay &&
-                item.startSlot <= kyivSlotIndex &&
-                item.endSlot > kyivSlotIndex;
-              const isPast = isCurrentDay && item.endSlot <= kyivSlotIndex;
+        <div className="h-[152px] sm:h-[180px] overflow-y-auto pr-0.5">
+          {visibleIntervals.length === 0 ? (
+            <div className="py-2 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
+              {intervalMode === 'off'
+                ? 'Відключень на цю добу не заплановано.'
+                : 'Годин зі світлом на цю добу не заплановано.'}
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              {visibleIntervals.map((item) => {
+                const isActive =
+                  isCurrentDay &&
+                  item.startSlot <= kyivSlotIndex &&
+                  item.endSlot > kyivSlotIndex;
+                const isPast = isCurrentDay && item.endSlot <= kyivSlotIndex;
 
-              return (
-                <li
-                  key={`${item.startSlot}-${item.endSlot}-${item.kind}`}
-                  className={`py-1.5 sm:py-2 flex items-center justify-between gap-3 ${
-                    isPast ? 'opacity-50' : ''
-                  }`}
-                >
-                  <div className="flex items-baseline gap-2 min-w-0">
-                    <span className="font-mono-tabular text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
-                      {item.startTime} – {item.endTime}
-                    </span>
-                    {isActive && (
-                      <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
-                        зараз
+                return (
+                  <li
+                    key={`${item.startSlot}-${item.endSlot}-${item.kind}`}
+                    className={`h-[36px] sm:h-[42px] flex items-center justify-between gap-3 ${
+                      isPast ? 'opacity-50' : ''
+                    }`}
+                  >
+                    <div className="flex items-baseline gap-2 min-w-0">
+                      <span className="font-mono-tabular text-sm sm:text-base font-semibold text-slate-900 dark:text-slate-100">
+                        {item.startTime} – {item.endTime}
                       </span>
-                    )}
-                  </div>
+                      {isActive && (
+                        <span className="text-[11px] font-medium text-amber-700 dark:text-amber-400 whitespace-nowrap">
+                          зараз
+                        </span>
+                      )}
+                    </div>
 
-                  <div className="font-mono-tabular text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
-                    {formatMinutesUk(item.durationMinutes)}
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                    <div className="font-mono-tabular text-xs sm:text-sm font-medium text-slate-600 dark:text-slate-300 whitespace-nowrap shrink-0">
+                      {formatMinutesUk(item.durationMinutes)}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -369,6 +379,7 @@ function DayCompactSchedule({
 
 export function ScheduleTimeline({
   schedule,
+  region = 'kyiv-city',
   selectedQueue,
   dayViewMode = 'today',
   onSelectQueue,
@@ -379,13 +390,20 @@ export function ScheduleTimeline({
 
   if (!schedule) {
     return (
-      <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
-        <div className="h-6 w-48 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
-        <div className="h-12 w-full rounded-xl bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
-        <div className="space-y-2 pt-2">
-          <div className="h-12 w-full rounded-lg bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
-          <div className="h-12 w-full rounded-lg bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+      <div className="space-y-2.5 sm:space-y-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-5 h-[440px] sm:h-[526px] flex flex-col justify-between">
+          <div className="space-y-3">
+            <div className="h-6 w-48 rounded bg-slate-200 dark:bg-slate-800 animate-pulse" />
+            <div className="h-10 w-full rounded bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+          </div>
+          <div className="h-12 w-full rounded-sm bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+          <div className="space-y-2">
+            <div className="h-9 w-full rounded-lg bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+            <div className="h-9 w-full rounded-lg bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+            <div className="h-9 w-full rounded-lg bg-slate-100 dark:bg-slate-800/60 animate-pulse" />
+          </div>
         </div>
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 h-[42px] sm:h-[46px] animate-pulse" />
       </div>
     );
   }
@@ -488,27 +506,27 @@ export function ScheduleTimeline({
     <div className="space-y-2.5 sm:space-y-4">
       {/* Compact Primary Card: Current Status + 24h Strip + Interval Views */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-5 space-y-2.5 sm:space-y-4">
-        {/* Status & Countdown */}
+        {/* Status & Countdown (fixed height across queues/regions) */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5 md:gap-4">
-          <div className="space-y-1">
-            <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-              <span className="font-medium text-slate-700 dark:text-slate-300">
-                {formatQueueLabel(selectedQueue)}
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-x-1.5 h-4 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
+              <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
+                {(schedule.region ?? region) === 'kyiv-city' ? 'Київ' : 'Область'} · {formatQueueLabel(selectedQueue)}
               </span>
               <span aria-hidden="true">·</span>
-              <span>відключення {reasonLabel}</span>
+              <span className="truncate">відключення {reasonLabel}</span>
             </div>
 
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-3 h-7 sm:h-9">
+              <div className="flex items-center gap-2 min-w-0">
                 <StatusIcon className={`w-6 h-6 sm:w-7 sm:h-7 shrink-0 ${statusMeta.colorClass}`} />
-                <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+                <h1 className="text-xl sm:text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
                   {statusMeta.label}
                 </h1>
               </div>
 
               {/* Compact Kyiv clock aligned on status row on mobile */}
-              <div className="md:hidden text-right shrink-0">
+              <div className="md:hidden text-right shrink-0 whitespace-nowrap">
                 <span className="text-[10px] text-slate-500 dark:text-slate-400 mr-1">
                   Київ
                 </span>
@@ -519,11 +537,11 @@ export function ScheduleTimeline({
             </div>
           </div>
 
-          {/* Countdown & Next Window */}
-          <div className="flex items-center justify-between md:justify-end gap-4 sm:gap-6 border-t md:border-t-0 md:border-l border-slate-200 dark:border-slate-800 pt-2 md:pt-0 md:pl-6">
+          {/* Countdown & Next Window (fixed height even when no subsequent change) */}
+          <div className="flex items-center justify-between md:justify-end gap-4 sm:gap-6 border-t md:border-t-0 md:border-l border-slate-200 dark:border-slate-800 pt-2 md:pt-0 md:pl-6 h-[50px] sm:h-[52px]">
             <div className="space-y-0.5 min-w-0">
-              <div className="flex flex-wrap items-baseline gap-x-2 text-xs text-slate-500 dark:text-slate-400">
-                <span className="inline-flex items-center gap-1">
+              <div className="flex items-baseline gap-x-1.5 sm:gap-x-2 h-6 sm:h-7 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
+                <span className="inline-flex items-center gap-1 shrink-0">
                   <Clock className="w-3 h-3 shrink-0" />
                   <span>
                     {snapshot.nextTransitionKind === 'to_off'
@@ -534,16 +552,14 @@ export function ScheduleTimeline({
                   </span>
                 </span>
                 {snapshot.nextTransitionInMinutes !== null && (
-                  <span className="text-base sm:text-xl font-bold font-mono-tabular text-slate-900 dark:text-slate-100">
+                  <span className="text-sm sm:text-xl font-bold font-mono-tabular text-slate-900 dark:text-slate-100 truncate">
                     через {formatMinutesUk(snapshot.nextTransitionInMinutes)}
                   </span>
                 )}
               </div>
-              {nextSubsequentLine && (
-                <div className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 font-mono-tabular truncate">
-                  {nextSubsequentLine}
-                </div>
-              )}
+              <div className="h-[16px] sm:h-[18px] text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 font-mono-tabular truncate">
+                {nextSubsequentLine ?? '\u00A0'}
+              </div>
             </div>
 
             <div className="hidden md:block text-right shrink-0">
@@ -577,17 +593,17 @@ export function ScheduleTimeline({
         <button
           type="button"
           onClick={() => setShowAllQueues((prev) => !prev)}
-          className="w-full min-h-[40px] sm:min-h-[46px] px-3 sm:px-5 py-2 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
+          className="w-full h-[42px] sm:h-[46px] px-3 sm:px-5 flex items-center justify-between gap-3 text-left hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors"
         >
-          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-            <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Усі 12 черг
+          <div className="flex items-baseline gap-x-2 min-w-0 whitespace-nowrap overflow-hidden">
+            <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 shrink-0">
+              Усі {(schedule.availableQueues ?? QUEUE_IDS).length} черг
             </span>
-            <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+            <span className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 shrink-0">
               {formatQueueLabel(selectedQueue)}
             </span>
             {schedule.dtekUpdatedText && (
-              <span className="text-[11px] font-mono-tabular text-slate-400 dark:text-slate-500">
+              <span className="text-[11px] font-mono-tabular text-slate-400 dark:text-slate-500 truncate">
                 · {schedule.dtekUpdatedText}
               </span>
             )}
@@ -613,7 +629,7 @@ export function ScheduleTimeline({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {QUEUE_IDS.map((q) => {
+                {(schedule.availableQueues ?? QUEUE_IDS).map((q) => {
                   const targetDay = activeDay ?? schedule.days[0];
                   const qSnap = computePowerSnapshot(schedule.days, q, nowTick);
                   const offWins = targetDay

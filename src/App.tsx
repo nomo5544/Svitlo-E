@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CalendarDays,
@@ -14,19 +14,22 @@ import {
   DtekScheduleData,
   QUEUE_IDS,
   QueueId,
+  ScheduleRegion,
 } from './types/outage.ts';
 import {
-  buildStandaloneFallbackState,
   fetchDirectBrowserSchedule,
   loadCachedSchedule,
   loadPreferredQueue,
+  loadPreferredRegion,
   saveCachedSchedule,
   savePreferredQueue,
+  savePreferredRegion,
 } from './utils/clientScheduleFeed.ts';
 import {
   computePowerSnapshot,
   formatMinutesUk,
   formatQueueLabel,
+  formatQueueNumber,
   getKyivNowParts,
 } from './utils/scheduleMath.ts';
 
@@ -39,10 +42,28 @@ function detectStaticHosting(): boolean {
   );
 }
 
+function resolveQueueForSchedule(
+  preferred: QueueId,
+  region: ScheduleRegion,
+  nextSchedule: DtekScheduleData | null
+): QueueId {
+  const available = nextSchedule?.availableQueues;
+  if (available && available.length > 0) {
+    if (available.includes(preferred)) return preferred;
+    const regionSaved = loadPreferredQueue(region);
+    if (available.includes(regionSaved)) return regionSaved;
+    return available[0];
+  }
+  return preferred;
+}
+
 export default function App() {
   const isStaticHosting = detectStaticHosting();
+  const [region, setRegion] = useState<ScheduleRegion>(() =>
+    loadPreferredRegion()
+  );
   const [schedule, setSchedule] = useState<DtekScheduleData | null>(() =>
-    loadCachedSchedule()
+    loadCachedSchedule(loadPreferredRegion())
   );
   const [standaloneMode, setStandaloneMode] = useState(isStaticHosting);
   const [loading, setLoading] = useState(true);
@@ -51,9 +72,15 @@ export default function App() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [tomorrowNotice, setTomorrowNotice] = useState<string | null>(null);
 
-  const [selectedQueue, setSelectedQueue] = useState<QueueId>(() =>
-    loadPreferredQueue()
-  );
+  const [selectedQueue, setSelectedQueue] = useState<QueueId>(() => {
+    const initialRegion = loadPreferredRegion();
+    const cached = loadCachedSchedule(initialRegion);
+    return resolveQueueForSchedule(
+      loadPreferredQueue(initialRegion),
+      initialRegion,
+      cached
+    );
+  });
   const [dayViewMode, setDayViewMode] = useState<'today' | 'tomorrow'>('today');
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
 
@@ -64,6 +91,11 @@ export default function App() {
     return window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false;
   });
 
+  const activeRegionRef = useRef<ScheduleRegion>(region);
+  activeRegionRef.current = region;
+  const selectedQueueRef = useRef<QueueId>(selectedQueue);
+  selectedQueueRef.current = selectedQueue;
+
   const lastBrowserAlertKeyRef = useRef<string | null>(null);
   const lastContentHashRef = useRef<string | null>(null);
 
@@ -72,73 +104,91 @@ export default function App() {
     window.localStorage.setItem('svitlo_theme', darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
-  const fetchAppState = useCallback(async () => {
-    if (isStaticHosting) {
-      setStandaloneMode(true);
+  const applyLoadedSchedule = useCallback(
+    (nextSchedule: DtekScheduleData, targetRegion: ScheduleRegion) => {
+      if (activeRegionRef.current !== targetRegion) return;
+      saveCachedSchedule(nextSchedule, targetRegion);
+      setSchedule(nextSchedule);
+      setErrorMessage(null);
+      setSelectedQueue((prev) => {
+        const resolved = resolveQueueForSchedule(prev, targetRegion, nextSchedule);
+        if (resolved !== prev) {
+          savePreferredQueue(resolved, targetRegion);
+        }
+        return resolved;
+      });
+    },
+    []
+  );
+
+  const fetchAppState = useCallback(
+    async (targetRegion: ScheduleRegion = activeRegionRef.current) => {
+      if (isStaticHosting) {
+        setStandaloneMode(true);
+        try {
+          const directSchedule = await fetchDirectBrowserSchedule(targetRegion);
+          applyLoadedSchedule(directSchedule, targetRegion);
+        } catch {
+          const cached = loadCachedSchedule(targetRegion);
+          if (cached) {
+            applyLoadedSchedule(cached, targetRegion);
+          } else if (activeRegionRef.current === targetRegion) {
+            setErrorMessage(
+              'Не вдалося завантажити графік. Перевірте з’єднання з мережею.'
+            );
+          }
+        } finally {
+          if (activeRegionRef.current === targetRegion) {
+            setLoading(false);
+          }
+        }
+        return;
+      }
+
       try {
-        const directSchedule = await fetchDirectBrowserSchedule();
-        setSchedule(directSchedule);
-        setErrorMessage(null);
+        const res = await fetch(
+          `/api/state?region=${encodeURIComponent(targetRegion)}`,
+          { signal: AbortSignal.timeout(12000) }
+        );
+        const contentType = res.headers.get('content-type') ?? '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          throw new Error('Backend unavailable');
+        }
+        const data = (await res.json()) as AppStateResponse;
+        setStandaloneMode(false);
+        if (activeRegionRef.current !== targetRegion) return;
+        if (data.schedule) {
+          applyLoadedSchedule(data.schedule, targetRegion);
+        }
+        setErrorMessage(data.scheduleError);
       } catch {
-        const cached = loadCachedSchedule();
-        if (cached) {
-          setSchedule(cached);
-          setErrorMessage(null);
-        } else {
-          setErrorMessage(
-            'Не вдалося завантажити графік. Перевірте з’єднання з мережею.'
-          );
+        setStandaloneMode(true);
+        try {
+          const directSchedule = await fetchDirectBrowserSchedule(targetRegion);
+          applyLoadedSchedule(directSchedule, targetRegion);
+        } catch {
+          const cached = loadCachedSchedule(targetRegion);
+          if (cached) {
+            applyLoadedSchedule(cached, targetRegion);
+          } else if (activeRegionRef.current === targetRegion) {
+            setErrorMessage(
+              'Не вдалося завантажити графік. Перевірте з’єднання з мережею.'
+            );
+          }
         }
       } finally {
-        setLoading(false);
-      }
-      return;
-    }
-
-    try {
-      const res = await fetch('/api/state', { signal: AbortSignal.timeout(12000) });
-      const contentType = res.headers.get('content-type') ?? '';
-      if (!res.ok || !contentType.includes('application/json')) {
-        throw new Error('Backend unavailable');
-      }
-      const data = (await res.json()) as AppStateResponse;
-      setStandaloneMode(false);
-      if (data.schedule) {
-        setSchedule(data.schedule);
-        saveCachedSchedule(data.schedule);
-      }
-      setErrorMessage(data.scheduleError);
-    } catch {
-      setStandaloneMode(true);
-      try {
-        const directSchedule = await fetchDirectBrowserSchedule();
-        setSchedule(directSchedule);
-        setErrorMessage(null);
-      } catch {
-        const cached = loadCachedSchedule();
-        if (cached) {
-          setSchedule(cached);
-          setErrorMessage(null);
-        } else {
-          const fallback = buildStandaloneFallbackState(
-            null,
-            'Не вдалося завантажити графік.'
-          );
-          setSchedule(fallback.schedule);
-          setErrorMessage(
-            'Не вдалося завантажити графік. Перевірте з’єднання з мережею.'
-          );
+        if (activeRegionRef.current === targetRegion) {
+          setLoading(false);
         }
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [isStaticHosting]);
+    },
+    [applyLoadedSchedule, isStaticHosting]
+  );
 
   useEffect(() => {
-    void fetchAppState();
+    void fetchAppState(region);
     const stateTimer = setInterval(() => {
-      void fetchAppState();
+      void fetchAppState(activeRegionRef.current);
     }, 60_000);
     const clockTimer = setInterval(() => {
       setNowTick(new Date());
@@ -148,11 +198,37 @@ export default function App() {
       clearInterval(stateTimer);
       clearInterval(clockTimer);
     };
-  }, [fetchAppState]);
+  }, [fetchAppState, region]);
 
   function handleSelectQueue(queue: QueueId) {
-    savePreferredQueue(queue);
+    savePreferredQueue(queue, region);
     setSelectedQueue(queue);
+  }
+
+  function handleToggleRegion() {
+    const nextRegion: ScheduleRegion =
+      region === 'kyiv-city' ? 'kyiv-region' : 'kyiv-city';
+    savePreferredRegion(nextRegion);
+    activeRegionRef.current = nextRegion;
+    setRegion(nextRegion);
+    setTomorrowNotice(null);
+    setErrorMessage(null);
+
+    const cached = loadCachedSchedule(nextRegion);
+    if (cached) {
+      setSchedule(cached);
+      const nextQ = resolveQueueForSchedule(
+        selectedQueueRef.current,
+        nextRegion,
+        cached
+      );
+      setSelectedQueue(nextQ);
+      savePreferredQueue(nextQ, nextRegion);
+      setLoading(false);
+    } else {
+      setSchedule(null);
+      setLoading(true);
+    }
   }
 
   // Browser Web Notifications when permission is already granted
@@ -176,7 +252,7 @@ export default function App() {
       snap.nextTransitionInMinutes !== null &&
       snap.nextTransitionInMinutes <= lead
     ) {
-      const key = `browser-warn:${selectedQueue}:${kyiv.dateKey}:${snap.nextTransitionAtTime}`;
+      const key = `browser-warn:${region}:${selectedQueue}:${kyiv.dateKey}:${snap.nextTransitionAtTime}`;
       if (lastBrowserAlertKeyRef.current !== key) {
         lastBrowserAlertKeyRef.current = key;
         new Notification(
@@ -197,21 +273,25 @@ export default function App() {
       });
     }
     lastContentHashRef.current = schedule.contentHash;
-  }, [schedule, selectedQueue, nowTick]);
+  }, [schedule, region, selectedQueue, nowTick]);
 
-  async function fetchFreshScheduleData(): Promise<DtekScheduleData | null> {
+  async function fetchFreshScheduleData(
+    targetRegion: ScheduleRegion = region
+  ): Promise<DtekScheduleData | null> {
     if (standaloneMode) {
-      const directSchedule = await fetchDirectBrowserSchedule();
-      setSchedule(directSchedule);
-      setErrorMessage(null);
+      const directSchedule = await fetchDirectBrowserSchedule(targetRegion);
+      applyLoadedSchedule(directSchedule, targetRegion);
       return directSchedule;
     }
 
     try {
-      const res = await fetch('/api/schedule/refresh', {
-        method: 'POST',
-        signal: AbortSignal.timeout(8000),
-      });
+      const res = await fetch(
+        `/api/schedule/refresh?region=${encodeURIComponent(targetRegion)}`,
+        {
+          method: 'POST',
+          signal: AbortSignal.timeout(8000),
+        }
+      );
       const contentType = res.headers.get('content-type') ?? '';
       if (!res.ok || !contentType.includes('application/json')) {
         throw new Error('Backend unavailable');
@@ -221,16 +301,16 @@ export default function App() {
         scheduleError: string | null;
       };
       if (data.schedule) {
-        saveCachedSchedule(data.schedule);
-        setSchedule(data.schedule);
+        applyLoadedSchedule(data.schedule, targetRegion);
       }
-      setErrorMessage(data.scheduleError);
+      if (activeRegionRef.current === targetRegion) {
+        setErrorMessage(data.scheduleError);
+      }
       return data.schedule ?? schedule;
     } catch {
-      const directSchedule = await fetchDirectBrowserSchedule();
+      const directSchedule = await fetchDirectBrowserSchedule(targetRegion);
       setStandaloneMode(true);
-      setSchedule(directSchedule);
-      setErrorMessage(null);
+      applyLoadedSchedule(directSchedule, targetRegion);
       return directSchedule;
     }
   }
@@ -245,7 +325,8 @@ export default function App() {
       (d) => d.dateKey > kyivTodayKey || d.isTomorrow
     );
     if (!tomorrowDay) return false;
-    return Object.keys(tomorrowDay.queues?.[queue] ?? {}).length > 0;
+    const resolvedQ = resolveQueueForSchedule(queue, region, nextSchedule);
+    return Object.keys(tomorrowDay.queues?.[resolvedQ] ?? {}).length > 0;
   }
 
   async function handleSelectToday() {
@@ -253,7 +334,7 @@ export default function App() {
     setTomorrowNotice(null);
     setRefreshingToday(true);
     try {
-      await fetchFreshScheduleData();
+      await fetchFreshScheduleData(region);
     } catch {
       if (!schedule) {
         setErrorMessage('Помилка під час оновлення графіка.');
@@ -266,9 +347,11 @@ export default function App() {
   async function handleSelectTomorrow() {
     setCheckingTomorrow(true);
     setTomorrowNotice(null);
+    const targetRegion = region;
     try {
-      const fresh = await fetchFreshScheduleData();
-      if (hasPublishedTomorrow(fresh, selectedQueue)) {
+      const fresh = await fetchFreshScheduleData(targetRegion);
+      if (activeRegionRef.current !== targetRegion) return;
+      if (hasPublishedTomorrow(fresh, selectedQueueRef.current)) {
         setDayViewMode('tomorrow');
         setTomorrowNotice(null);
       } else {
@@ -276,7 +359,8 @@ export default function App() {
         setTomorrowNotice('Графік на завтра ще не опубліковано.');
       }
     } catch {
-      if (hasPublishedTomorrow(schedule, selectedQueue)) {
+      if (activeRegionRef.current !== targetRegion) return;
+      if (hasPublishedTomorrow(schedule, selectedQueueRef.current)) {
         setDayViewMode('tomorrow');
       } else {
         setDayViewMode('today');
@@ -287,6 +371,13 @@ export default function App() {
     }
   }
 
+  const queueOptions: QueueId[] = useMemo(() => {
+    if (schedule?.availableQueues && schedule.availableQueues.length > 0) {
+      return schedule.availableQueues;
+    }
+    return [...QUEUE_IDS];
+  }, [schedule?.availableQueues]);
+
   return (
     <div className="min-h-screen flex flex-col">
       <main className="flex-1 max-w-[1200px] w-full mx-auto px-3 sm:px-6 py-2.5 sm:py-5 space-y-2.5 sm:space-y-4">
@@ -295,22 +386,42 @@ export default function App() {
           <PWAInstallButton />
         </div>
 
-        {/* Single-row top controls: Compact Queue + Today + Tomorrow + Theme */}
-        <div className="flex items-center justify-between gap-1.5 sm:gap-2">
-          <select
-            aria-label="Черга"
-            value={selectedQueue}
-            onChange={(e) => handleSelectQueue(e.target.value as QueueId)}
-            className="w-auto shrink-0 min-h-[34px] sm:min-h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2 sm:px-2.5 py-1 text-[11px] sm:text-xs font-medium text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-          >
-            {QUEUE_IDS.map((q) => (
-              <option key={q} value={q}>
-                {formatQueueLabel(q)}
-              </option>
-            ))}
-          </select>
+        {/* Single-row top controls: Fixed-width Region + Shared Compact Queue + Today + Tomorrow + Theme icon */}
+        <div className="flex items-center justify-between gap-1 sm:gap-2 h-[34px] sm:h-[38px]">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleRegion}
+              title="Перемкнути Київ / Київська область"
+              className="inline-grid place-items-center h-[34px] sm:h-[38px] px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <span aria-hidden="true" className="col-start-1 row-start-1 invisible">
+                Область
+              </span>
+              <span className="col-start-1 row-start-1">
+                {region === 'kyiv-city' ? 'Київ' : 'Область'}
+              </span>
+            </button>
 
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <select
+              aria-label="Черга"
+              value={
+                queueOptions.includes(selectedQueue)
+                  ? selectedQueue
+                  : queueOptions[0]
+              }
+              onChange={(e) => handleSelectQueue(e.target.value)}
+              className="w-[58px] sm:w-[64px] shrink-0 h-[34px] sm:h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 sm:px-2 text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-slate-100 font-mono-tabular focus:outline-none focus:ring-2 focus:ring-amber-500"
+            >
+              {queueOptions.map((q) => (
+                <option key={q} value={q}>
+                  {formatQueueNumber(q)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               disabled={refreshingToday}
@@ -344,21 +455,21 @@ export default function App() {
               <CalendarDays
                 className={`w-3.5 h-3.5 shrink-0 ${checkingTomorrow ? 'animate-pulse' : ''}`}
               />
-              <span>{checkingTomorrow ? 'Перевірка...' : 'Завтра'}</span>
+              <span>Завтра</span>
             </button>
 
             <button
               type="button"
               onClick={() => setDarkMode((prev) => !prev)}
-              aria-label="Перемкнути тему"
-              className="inline-flex items-center gap-1 sm:gap-1.5 min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 py-1 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] sm:text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
+              aria-label={darkMode ? 'Світла тема' : 'Темна тема'}
+              title={darkMode ? 'Світла тема' : 'Темна тема'}
+              className="inline-flex items-center justify-center w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 transition-colors"
             >
               {darkMode ? (
-                <Sun className="w-3.5 h-3.5 shrink-0" />
+                <Sun className="w-4 h-4 shrink-0" />
               ) : (
-                <Moon className="w-3.5 h-3.5 shrink-0" />
+                <Moon className="w-4 h-4 shrink-0" />
               )}
-              <span>{darkMode ? 'Світла' : 'Темна'}</span>
             </button>
           </div>
         </div>
@@ -394,6 +505,7 @@ export default function App() {
         {/* Single-Page Compact Schedule */}
         <ScheduleTimeline
           schedule={loading && !schedule ? null : schedule}
+          region={region}
           selectedQueue={selectedQueue}
           dayViewMode={dayViewMode}
           onSelectQueue={handleSelectQueue}

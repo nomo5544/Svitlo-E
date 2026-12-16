@@ -5,19 +5,27 @@ import type {
   DtekScheduleData,
   HourSlotState,
   QueueId,
-  SavedAddress,
+  ScheduleRegion,
 } from '../types/outage.ts';
 import {
   formatKyivDateKeyFromTimestamp,
   formatKyivDateLabel,
   getKyivNowParts,
+  isValidQueueId,
+  sortQueueIds,
 } from './scheduleMath.ts';
 
-const MIRROR_DTEK_URL =
-  'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json';
+const MIRROR_URLS: Record<ScheduleRegion, string> = {
+  'kyiv-region':
+    'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json',
+  'kyiv-city':
+    'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv.json',
+};
 
-const CACHED_SCHEDULE_KEY = 'svitlo_cached_schedule_v1';
+const CACHED_SCHEDULE_PREFIX = 'svitlo_cached_schedule_v2_';
 const CACHED_QUEUE_KEY = 'svitlo_selected_queue_v1';
+const CACHED_REGION_QUEUE_PREFIX = 'svitlo_selected_queue_region_v1_';
+const CACHED_REGION_KEY = 'svitlo_selected_region_v1';
 
 interface RawMirrorPayload {
   fact?: {
@@ -37,7 +45,10 @@ interface RawMirrorPayload {
   };
 }
 
-function normalizeMirrorPayload(raw: RawMirrorPayload): DtekScheduleData {
+function normalizeMirrorPayload(
+  raw: RawMirrorPayload,
+  region: ScheduleRegion
+): DtekScheduleData {
   const kyivTodayKey = getKyivNowParts().dateKey;
   const factData = raw.fact?.data ?? {};
   const timestamps = Object.keys(factData)
@@ -45,12 +56,27 @@ function normalizeMirrorPayload(raw: RawMirrorPayload): DtekScheduleData {
     .filter((n) => Number.isFinite(n))
     .sort((a, b) => a - b);
 
+  const discoveredQueues = new Set<string>(
+    region === 'kyiv-region' ? QUEUE_IDS : []
+  );
+  for (const ts of timestamps) {
+    const dayQueues = factData[String(ts)] ?? {};
+    for (const key of Object.keys(dayQueues)) {
+      if (/^GPV\d+\.\d+$/.test(key)) {
+        discoveredQueues.add(key);
+      }
+    }
+  }
+  const availableQueues = sortQueueIds(
+    discoveredQueues.size > 0 ? discoveredQueues : QUEUE_IDS
+  );
+
   const days: DayQueueSchedule[] = timestamps.map((ts, index) => {
     const dateKey = formatKyivDateKeyFromTimestamp(ts);
     const rawQueues = factData[String(ts)] ?? {};
     const queues = {} as Record<QueueId, Record<string, HourSlotState>>;
 
-    for (const q of QUEUE_IDS) {
+    for (const q of availableQueues) {
       queues[q] = rawQueues[q] ?? {};
     }
 
@@ -68,34 +94,44 @@ function normalizeMirrorPayload(raw: RawMirrorPayload): DtekScheduleData {
   });
 
   const queueNames = {} as Record<QueueId, string>;
-  for (const q of QUEUE_IDS) {
+  for (const q of availableQueues) {
     queueNames[q] = raw.preset?.sch_names?.[q] ?? `Черга ${q.replace('GPV', '')}`;
   }
 
   return {
+    region,
     source: 'dtek-mirror',
-    sourceLabel: 'Актуальний графік',
+    sourceLabel: region === 'kyiv-city' ? 'м. Київ' : 'Київська область',
     lastFetchedAt: raw.lastUpdated ?? new Date().toISOString(),
     dtekUpdatedText: raw.fact?.update ?? '',
     attentionText: raw.attention?.text?.trim() ?? '',
     contentHash: raw.meta?.contentHash ?? String(raw.fact?.update ?? raw.lastUpdated ?? ''),
     todayTimestamp: raw.fact?.today ?? timestamps[0] ?? 0,
     days,
+    availableQueues,
     queueNames,
   };
 }
 
-export function saveCachedSchedule(schedule: DtekScheduleData): void {
+export function saveCachedSchedule(
+  schedule: DtekScheduleData,
+  region: ScheduleRegion = schedule.region ?? 'kyiv-region'
+): void {
   try {
-    window.localStorage.setItem(CACHED_SCHEDULE_KEY, JSON.stringify(schedule));
+    window.localStorage.setItem(
+      `${CACHED_SCHEDULE_PREFIX}${region}`,
+      JSON.stringify(schedule)
+    );
   } catch {
     // ignore storage quota errors
   }
 }
 
-export function loadCachedSchedule(): DtekScheduleData | null {
+export function loadCachedSchedule(
+  region: ScheduleRegion = loadPreferredRegion()
+): DtekScheduleData | null {
   try {
-    const raw = window.localStorage.getItem(CACHED_SCHEDULE_KEY);
+    const raw = window.localStorage.getItem(`${CACHED_SCHEDULE_PREFIX}${region}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as DtekScheduleData;
     if (!parsed || !Array.isArray(parsed.days)) return null;
@@ -105,61 +141,64 @@ export function loadCachedSchedule(): DtekScheduleData | null {
   }
 }
 
-export function savePreferredQueue(queue: QueueId): void {
+export function savePreferredRegion(region: ScheduleRegion): void {
+  try {
+    window.localStorage.setItem(CACHED_REGION_KEY, region);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadPreferredRegion(): ScheduleRegion {
+  try {
+    const raw = window.localStorage.getItem(CACHED_REGION_KEY);
+    if (raw === 'kyiv-city' || raw === 'kyiv-region') {
+      return raw;
+    }
+  } catch {
+    // ignore
+  }
+  return 'kyiv-city';
+}
+
+export function savePreferredQueue(
+  queue: QueueId,
+  region?: ScheduleRegion
+): void {
   try {
     window.localStorage.setItem(CACHED_QUEUE_KEY, queue);
+    if (region) {
+      window.localStorage.setItem(`${CACHED_REGION_QUEUE_PREFIX}${region}`, queue);
+    }
   } catch {
     // ignore
   }
 }
 
-export function loadPreferredQueue(): QueueId {
+export function loadPreferredQueue(region?: ScheduleRegion): QueueId {
   try {
+    if (region) {
+      const regionSpecific = window.localStorage.getItem(
+        `${CACHED_REGION_QUEUE_PREFIX}${region}`
+      );
+      if (isValidQueueId(regionSpecific)) {
+        return regionSpecific;
+      }
+    }
     const raw = window.localStorage.getItem(CACHED_QUEUE_KEY);
-    if (raw && (QUEUE_IDS as readonly string[]).includes(raw)) {
-      return raw as QueueId;
+    if (isValidQueueId(raw)) {
+      return raw;
     }
   } catch {
     // ignore
   }
-  return 'GPV6.2';
+  return region === 'kyiv-city' ? 'GPV1.1' : 'GPV6.2';
 }
 
-export function saveFallbackAddresses(addresses: SavedAddress[]): void {
-  try {
-    window.localStorage.setItem('svitlo_backup_addresses', JSON.stringify(addresses));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-export function getFallbackAddresses(): SavedAddress[] {
-  try {
-    const raw = window.localStorage.getItem('svitlo_backup_addresses');
-    if (raw) {
-      const parsed = JSON.parse(raw) as SavedAddress[];
-      if (Array.isArray(parsed)) return parsed;
-    }
-  } catch {
-    // ignore
-  }
-  return [
-    {
-      id: 'addr-rozhivka-parkova-21',
-      label: 'Дім',
-      city: 'Рожівка',
-      street: 'вул. Паркова',
-      house: '21',
-      queue: loadPreferredQueue(),
-      isPrimary: true,
-      notificationsEnabled: true,
-      createdAt: '2026-12-11T12:00:00.000Z',
-    },
-  ];
-}
-
-export async function fetchDirectBrowserSchedule(): Promise<DtekScheduleData> {
-  const res = await fetch(MIRROR_DTEK_URL, {
+export async function fetchDirectBrowserSchedule(
+  region: ScheduleRegion = 'kyiv-city'
+): Promise<DtekScheduleData> {
+  const res = await fetch(MIRROR_URLS[region], {
     headers: { Accept: 'application/json' },
     cache: 'no-store',
     signal: AbortSignal.timeout(8000),
@@ -171,8 +210,8 @@ export async function fetchDirectBrowserSchedule(): Promise<DtekScheduleData> {
   if (!json.fact?.data) {
     throw new Error('Некоректний формат графіка');
   }
-  const normalized = normalizeMirrorPayload(json);
-  saveCachedSchedule(normalized);
+  const normalized = normalizeMirrorPayload(json, region);
+  saveCachedSchedule(normalized, region);
   return normalized;
 }
 
@@ -183,18 +222,18 @@ export function buildStandaloneFallbackState(
   return {
     schedule,
     scheduleError: error,
-    addresses: getFallbackAddresses(),
+    addresses: [],
     telegram: {
       enabled: false,
       hasBotToken: false,
       botTokenMasked: '',
-      botUsername: 'nomo55_bot',
+      botUsername: null,
       chatId: '',
       recipients: [],
       leadMinutes: 30,
       restoreLeadMinutes: 30,
-      notifyOnScheduleChange: true,
-      notifyOnPowerRestore: true,
+      notifyOnScheduleChange: false,
+      notifyOnPowerRestore: false,
       pollIntervalMinutes: 5,
     },
     logs: [],

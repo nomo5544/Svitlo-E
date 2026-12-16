@@ -5,17 +5,35 @@ import type {
   DtekScheduleData,
   HourSlotState,
   QueueId,
+  ScheduleRegion,
 } from '../src/types/outage.ts';
 import {
   formatKyivDateKeyFromTimestamp,
   formatKyivDateLabel,
   getKyivNowParts,
+  sortQueueIds,
 } from '../src/utils/scheduleMath.ts';
 
 const DIRECT_DTEK_URL = 'https://www.dtek-krem.com.ua/ua/shutdowns';
 const DIRECT_DTEK_AJAX_URL = 'https://www.dtek-krem.com.ua/ua/ajax';
-const MIRROR_DTEK_URL =
-  'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json';
+
+const REGION_ENDPOINTS: Record<
+  ScheduleRegion,
+  { directUrl: string; mirrorUrl: string; title: string }
+> = {
+  'kyiv-region': {
+    directUrl: 'https://www.dtek-krem.com.ua/ua/shutdowns',
+    mirrorUrl:
+      'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json',
+    title: 'Київська область',
+  },
+  'kyiv-city': {
+    directUrl: 'https://www.dtek-kem.com.ua/ua/shutdowns',
+    mirrorUrl:
+      'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv.json',
+    title: 'м. Київ',
+  },
+};
 
 const BROWSER_HEADERS = {
   'User-Agent':
@@ -42,7 +60,9 @@ interface RawDtekPayload {
   };
 }
 
-let cachedSchedule: { data: DtekScheduleData; fetchedAtMs: number } | null = null;
+const cachedSchedules: Partial<
+  Record<ScheduleRegion, { data: DtekScheduleData; fetchedAtMs: number }>
+> = {};
 
 function extractJsAssignmentJson(html: string, variableName: string): unknown | null {
   const marker = `${variableName} = `;
@@ -91,7 +111,8 @@ function extractJsAssignmentJson(html: string, variableName: string): unknown | 
 
 function normalizeDtekPayload(
   raw: RawDtekPayload,
-  source: 'dtek-direct' | 'dtek-mirror'
+  source: 'dtek-direct' | 'dtek-mirror',
+  region: ScheduleRegion
 ): DtekScheduleData {
   const kyivTodayKey = getKyivNowParts().dateKey;
   const factData = raw.fact?.data ?? {};
@@ -100,12 +121,27 @@ function normalizeDtekPayload(
     .filter((n) => Number.isFinite(n))
     .sort((a, b) => a - b);
 
+  const discoveredQueues = new Set<string>(
+    region === 'kyiv-region' ? QUEUE_IDS : []
+  );
+  for (const ts of timestamps) {
+    const dayQueues = factData[String(ts)] ?? {};
+    for (const key of Object.keys(dayQueues)) {
+      if (/^GPV\d+\.\d+$/.test(key)) {
+        discoveredQueues.add(key);
+      }
+    }
+  }
+  const availableQueues = sortQueueIds(
+    discoveredQueues.size > 0 ? discoveredQueues : QUEUE_IDS
+  );
+
   const days: DayQueueSchedule[] = timestamps.map((ts, index) => {
     const dateKey = formatKyivDateKeyFromTimestamp(ts);
     const rawQueues = factData[String(ts)] ?? {};
     const queues = {} as Record<QueueId, Record<string, HourSlotState>>;
 
-    for (const q of QUEUE_IDS) {
+    for (const q of availableQueues) {
       queues[q] = rawQueues[q] ?? {};
     }
 
@@ -123,7 +159,7 @@ function normalizeDtekPayload(
   });
 
   const queueNames = {} as Record<QueueId, string>;
-  for (const q of QUEUE_IDS) {
+  for (const q of availableQueues) {
     queueNames[q] = raw.preset?.sch_names?.[q] ?? `Черга ${q.replace('GPV', '')}`;
   }
 
@@ -132,24 +168,25 @@ function normalizeDtekPayload(
     crypto.createHash('sha256').update(JSON.stringify(factData)).digest('hex');
 
   return {
+    region,
     source,
-    sourceLabel:
-      source === 'dtek-direct'
-        ? 'Пряме підключення до dtek-krem.com.ua'
-        : 'Синхронізований фід ДТЕК КРЕМ (dtek-krem.com.ua)',
+    sourceLabel: REGION_ENDPOINTS[region].title,
     lastFetchedAt: raw.lastUpdated ?? new Date().toISOString(),
     dtekUpdatedText: raw.fact?.update ?? '',
     attentionText: raw.attention?.text?.trim() ?? '',
     contentHash,
     todayTimestamp: raw.fact?.today ?? timestamps[0] ?? 0,
     days,
+    availableQueues,
     queueNames,
   };
 }
 
-async function tryFetchDirectDtek(): Promise<DtekScheduleData | null> {
+async function tryFetchDirectDtek(
+  region: ScheduleRegion
+): Promise<DtekScheduleData | null> {
   try {
-    const res = await fetch(DIRECT_DTEK_URL, {
+    const res = await fetch(REGION_ENDPOINTS[region].directUrl, {
       headers: BROWSER_HEADERS,
       signal: AbortSignal.timeout(5500),
     });
@@ -178,38 +215,47 @@ async function tryFetchDirectDtek(): Promise<DtekScheduleData | null> {
         attention: attentionText ? { text: attentionText } : undefined,
         lastUpdated: new Date().toISOString(),
       },
-      'dtek-direct'
+      'dtek-direct',
+      region
     );
   } catch {
     return null;
   }
 }
 
-async function fetchMirrorDtek(): Promise<DtekScheduleData> {
-  const res = await fetch(MIRROR_DTEK_URL, {
+async function fetchMirrorDtek(region: ScheduleRegion): Promise<DtekScheduleData> {
+  const res = await fetch(REGION_ENDPOINTS[region].mirrorUrl, {
     headers: { Accept: 'application/json' },
     signal: AbortSignal.timeout(10000),
   });
   if (!res.ok) {
-    throw new Error(`Помилка отримання даних ДТЕК КРЕМ (HTTP ${res.status})`);
+    throw new Error(`Помилка отримання даних ${REGION_ENDPOINTS[region].title} (HTTP ${res.status})`);
   }
   const json = (await res.json()) as RawDtekPayload;
   if (!json.fact?.data) {
-    throw new Error('Отримано некоректний формат графіка ДТЕК КРЕМ');
+    throw new Error(`Отримано некоректний формат графіка (${REGION_ENDPOINTS[region].title})`);
   }
-  return normalizeDtekPayload(json, 'dtek-mirror');
+  return normalizeDtekPayload(json, 'dtek-mirror', region);
+}
+
+export async function getDtekSchedule(
+  region: ScheduleRegion = 'kyiv-region',
+  force = false
+): Promise<DtekScheduleData> {
+  const now = Date.now();
+  const cached = cachedSchedules[region];
+  if (!force && cached && now - cached.fetchedAtMs < 60_000) {
+    return cached.data;
+  }
+
+  const direct = await tryFetchDirectDtek(region);
+  const data = direct ?? (await fetchMirrorDtek(region));
+  cachedSchedules[region] = { data, fetchedAtMs: now };
+  return data;
 }
 
 export async function getDtekKremSchedule(force = false): Promise<DtekScheduleData> {
-  const now = Date.now();
-  if (!force && cachedSchedule && now - cachedSchedule.fetchedAtMs < 60_000) {
-    return cachedSchedule.data;
-  }
-
-  const direct = await tryFetchDirectDtek();
-  const data = direct ?? (await fetchMirrorDtek());
-  cachedSchedule = { data, fetchedAtMs: now };
-  return data;
+  return getDtekSchedule('kyiv-region', force);
 }
 
 export interface DtekAddressLookupResult {

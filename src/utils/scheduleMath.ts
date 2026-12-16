@@ -1,4 +1,3 @@
-import { QUEUE_IDS } from '../types/outage.ts';
 import type {
   DayQueueSchedule,
   HalfHourPowerState,
@@ -9,11 +8,24 @@ import type {
 export const KYIV_TIME_ZONE = 'Europe/Kyiv';
 
 export function isValidQueueId(val: unknown): val is QueueId {
-  return typeof val === 'string' && (QUEUE_IDS as readonly string[]).includes(val);
+  return typeof val === 'string' && /^GPV\d+\.\d+$/.test(val);
 }
 
 export function formatQueueLabel(queue: QueueId): string {
   return `Черга ${queue.replace('GPV', '')}`;
+}
+
+export function formatQueueNumber(queue: QueueId): string {
+  return queue.replace('GPV', '');
+}
+
+export function sortQueueIds(ids: Iterable<string>): QueueId[] {
+  return Array.from(new Set(ids)).sort((a, b) => {
+    const [aMaj = 0, aMin = 0] = a.replace('GPV', '').split('.').map(Number);
+    const [bMaj = 0, bMin = 0] = b.replace('GPV', '').split('.').map(Number);
+    if (aMaj !== bMaj) return aMaj - bMaj;
+    return aMin - bMin;
+  });
 }
 
 export function getKyivNowParts(now = new Date()): {

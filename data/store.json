@@ -45,6 +45,22 @@
   "sentAlertKeys": [],
   "logs": [
     {
+      "id": "daee441f-26ca-430f-ab22-9023e4b9c347",
+      "timestamp": "2026-12-16T20:54:16.947Z",
+      "type": "sync",
+      "title": "Оновлено графік",
+      "message": "Успішна синхронізація розкладу.",
+      "status": "ok"
+    },
+    {
+      "id": "317b2b92-ce83-4317-8b21-f82efb546d5f",
+      "timestamp": "2026-12-16T20:53:24.647Z",
+      "type": "sync",
+      "title": "Оновлено графік",
+      "message": "Успішна синхронізація розкладу.",
+      "status": "ok"
+    },
+    {
       "id": "5a99adfc-c347-44ea-8e97-e8e432eb827f",
       "timestamp": "2026-12-16T20:30:27.077Z",
       "type": "sync",

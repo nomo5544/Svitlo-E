@@ -8,9 +8,10 @@ import {
   LeadMinutes,
   PollIntervalMinutes,
   SavedAddress,
+  ScheduleRegion,
 } from './src/types/outage.ts';
 import { isValidQueueId } from './src/utils/scheduleMath.ts';
-import { lookupAddressOnDtek } from './server/dtekService.ts';
+import { getDtekSchedule, lookupAddressOnDtek } from './server/dtekService.ts';
 import {
   buildMinimalistTelegramMessage,
   getSchedulerSnapshot,
@@ -49,8 +50,40 @@ async function createApp() {
   app.use(express.json({ limit: '256kb' }));
 
   // Current application state (schedule + addresses + masked telegram config + logs)
-  app.get('/api/state', async (_req, res) => {
+  app.get('/api/state', async (req, res) => {
+    const region: ScheduleRegion =
+      req.query.region === 'kyiv-city' ? 'kyiv-city' : 'kyiv-region';
     const store = await loadStore();
+
+    if (region === 'kyiv-city') {
+      try {
+        const citySchedule = await getDtekSchedule('kyiv-city', false);
+        const snap = getSchedulerSnapshot();
+        res.json({
+          schedule: citySchedule,
+          scheduleError: null,
+          addresses: store.addresses,
+          telegram: toPublicTelegramConfig(store),
+          logs: store.logs,
+          nextPollAt: snap.nextPollAt,
+        });
+      } catch (err) {
+        const snap = getSchedulerSnapshot();
+        res.json({
+          schedule: null,
+          scheduleError:
+            err instanceof Error
+              ? err.message
+              : 'Не вдалося завантажити графік м. Києва.',
+          addresses: store.addresses,
+          telegram: toPublicTelegramConfig(store),
+          logs: store.logs,
+          nextPollAt: snap.nextPollAt,
+        });
+      }
+      return;
+    }
+
     const snap = getSchedulerSnapshot();
 
     if (!snap.schedule && !snap.scheduleError) {
@@ -68,8 +101,42 @@ async function createApp() {
     });
   });
 
-  // Manual force refresh from DTEK KREM
-  app.post('/api/schedule/refresh', async (_req, res) => {
+  // Manual force refresh from DTEK
+  app.post('/api/schedule/refresh', async (req, res) => {
+    const region: ScheduleRegion =
+      req.query.region === 'kyiv-city' || req.body?.region === 'kyiv-city'
+        ? 'kyiv-city'
+        : 'kyiv-region';
+
+    if (region === 'kyiv-city') {
+      try {
+        const citySchedule = await getDtekSchedule('kyiv-city', true);
+        const store = await loadStore();
+        const snap = getSchedulerSnapshot();
+        res.json({
+          ok: true,
+          schedule: citySchedule,
+          scheduleError: null,
+          logs: store.logs,
+          nextPollAt: snap.nextPollAt,
+        });
+      } catch (err) {
+        const store = await loadStore();
+        const snap = getSchedulerSnapshot();
+        res.json({
+          ok: false,
+          schedule: null,
+          scheduleError:
+            err instanceof Error
+              ? err.message
+              : 'Не вдалося оновити графік м. Києва.',
+          logs: store.logs,
+          nextPollAt: snap.nextPollAt,
+        });
+      }
+      return;
+    }
+
     const result = await syncAndEvaluateAlerts({ forceFetch: true, logSync: true });
     const store = await loadStore();
     const snap = getSchedulerSnapshot();
