@@ -57,22 +57,17 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          skipWaiting: true,
+          clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
           runtimeCaching: [
             {
-              urlPattern: /^https:\/\/raw\.githubusercontent\.com\/uapowerguardkit\/outage-data-ua\/.*/i,
-              handler: 'NetworkFirst',
-              options: {
-                cacheName: 'dtek-schedule-feed',
-                networkTimeoutSeconds: 5,
-                expiration: {
-                  maxEntries: 5,
-                  maxAgeSeconds: 60 * 60 * 24,
-                },
-                cacheableResponse: {
-                  statuses: [0, 200],
-                },
-              },
+              urlPattern: /^https:\/\/(raw\.githubusercontent\.com|api\.github\.com)\/.*/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^\/api\/.*/i,
+              handler: 'NetworkOnly',
             },
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,

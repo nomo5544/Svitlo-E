@@ -114,11 +114,17 @@ export default function App() {
   );
 
   const fetchAppState = useCallback(
-    async (targetRegion: ScheduleRegion = activeRegionRef.current) => {
+    async (
+      targetRegion: ScheduleRegion = activeRegionRef.current,
+      forceBypassCdn = false
+    ) => {
       if (isStaticHosting) {
         setStandaloneMode(true);
         try {
-          const directSchedule = await fetchDirectBrowserSchedule(targetRegion);
+          const directSchedule = await fetchDirectBrowserSchedule(
+            targetRegion,
+            forceBypassCdn
+          );
           applyLoadedSchedule(directSchedule, targetRegion);
         } catch {
           const cached = loadCachedSchedule(targetRegion);
@@ -140,7 +146,7 @@ export default function App() {
       try {
         const res = await fetch(
           `/api/state?region=${encodeURIComponent(targetRegion)}`,
-          { signal: AbortSignal.timeout(12000) }
+          { cache: 'no-store', signal: AbortSignal.timeout(12000) }
         );
         const contentType = res.headers.get('content-type') ?? '';
         if (!res.ok || !contentType.includes('application/json')) {
@@ -156,7 +162,10 @@ export default function App() {
       } catch {
         setStandaloneMode(true);
         try {
-          const directSchedule = await fetchDirectBrowserSchedule(targetRegion);
+          const directSchedule = await fetchDirectBrowserSchedule(
+            targetRegion,
+            forceBypassCdn
+          );
           applyLoadedSchedule(directSchedule, targetRegion);
         } catch {
           const cached = loadCachedSchedule(targetRegion);
@@ -178,17 +187,36 @@ export default function App() {
   );
 
   useEffect(() => {
-    void fetchAppState(region);
+    void fetchAppState(region, true);
     const stateTimer = setInterval(() => {
-      void fetchAppState(activeRegionRef.current);
-    }, 60_000);
+      void fetchAppState(activeRegionRef.current, false);
+    }, 30_000);
     const clockTimer = setInterval(() => {
       setNowTick(new Date());
     }, 15_000);
 
+    let lastResumeSyncMs = Date.now();
+    const syncOnResume = () => {
+      if (document.visibilityState === 'hidden') return;
+      setNowTick(new Date());
+      const now = Date.now();
+      if (now - lastResumeSyncMs < 5_000) return;
+      lastResumeSyncMs = now;
+      void fetchAppState(activeRegionRef.current, true);
+    };
+
+    document.addEventListener('visibilitychange', syncOnResume);
+    window.addEventListener('focus', syncOnResume);
+    window.addEventListener('pageshow', syncOnResume);
+    window.addEventListener('online', syncOnResume);
+
     return () => {
       clearInterval(stateTimer);
       clearInterval(clockTimer);
+      document.removeEventListener('visibilitychange', syncOnResume);
+      window.removeEventListener('focus', syncOnResume);
+      window.removeEventListener('pageshow', syncOnResume);
+      window.removeEventListener('online', syncOnResume);
     };
   }, [fetchAppState, region]);
 
@@ -271,7 +299,7 @@ export default function App() {
     targetRegion: ScheduleRegion = region
   ): Promise<DtekScheduleData | null> {
     if (standaloneMode) {
-      const directSchedule = await fetchDirectBrowserSchedule(targetRegion);
+      const directSchedule = await fetchDirectBrowserSchedule(targetRegion, true);
       applyLoadedSchedule(directSchedule, targetRegion);
       return directSchedule;
     }
@@ -281,7 +309,8 @@ export default function App() {
         `/api/schedule/refresh?region=${encodeURIComponent(targetRegion)}`,
         {
           method: 'POST',
-          signal: AbortSignal.timeout(8000),
+          cache: 'no-store',
+          signal: AbortSignal.timeout(10000),
         }
       );
       const contentType = res.headers.get('content-type') ?? '';
@@ -300,7 +329,7 @@ export default function App() {
       }
       return data.schedule ?? schedule;
     } catch {
-      const directSchedule = await fetchDirectBrowserSchedule(targetRegion);
+      const directSchedule = await fetchDirectBrowserSchedule(targetRegion, true);
       setStandaloneMode(true);
       applyLoadedSchedule(directSchedule, targetRegion);
       return directSchedule;

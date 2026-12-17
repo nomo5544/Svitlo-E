@@ -15,11 +15,14 @@ import {
   sortQueueIds,
 } from './scheduleMath.ts';
 
-const MIRROR_URLS: Record<ScheduleRegion, string> = {
-  'kyiv-region':
-    'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv-region.json',
-  'kyiv-city':
-    'https://raw.githubusercontent.com/uapowerguardkit/outage-data-ua/main/data/kyiv.json',
+const MIRROR_REPOS = [
+  'uapowerguardkit/outage-data-ua',
+  'Baskerville42/outage-data-ua',
+] as const;
+
+const REGION_FILES: Record<ScheduleRegion, string> = {
+  'kyiv-region': 'data/kyiv-region.json',
+  'kyiv-city': 'data/kyiv.json',
 };
 
 const CACHED_SCHEDULE_PREFIX = 'svitlo_cached_schedule_v2_';
@@ -113,6 +116,12 @@ function normalizeMirrorPayload(
   };
 }
 
+function getScheduleTimestampMs(schedule: DtekScheduleData | null | undefined): number {
+  if (!schedule?.lastFetchedAt) return 0;
+  const ms = Date.parse(schedule.lastFetchedAt);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
 export function saveCachedSchedule(
   schedule: DtekScheduleData,
   region: ScheduleRegion = schedule.region ?? 'kyiv-region'
@@ -192,13 +201,15 @@ export function loadPreferredQueue(region: ScheduleRegion): QueueId {
   return region === 'kyiv-city' ? 'GPV1.1' : 'GPV6.2';
 }
 
-export async function fetchDirectBrowserSchedule(
-  region: ScheduleRegion = 'kyiv-city'
+async function fetchJsonFromRawUrl(
+  url: string,
+  region: ScheduleRegion,
+  timeoutMs = 15000
 ): Promise<DtekScheduleData> {
-  const res = await fetch(MIRROR_URLS[region], {
+  const res = await fetch(url, {
     headers: { Accept: 'application/json' },
     cache: 'no-store',
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   if (!res.ok) {
     throw new Error(`HTTP ${res.status}`);
@@ -207,9 +218,99 @@ export async function fetchDirectBrowserSchedule(
   if (!json.fact?.data) {
     throw new Error('Некоректний формат графіка');
   }
-  const normalized = normalizeMirrorPayload(json, region);
-  saveCachedSchedule(normalized, region);
-  return normalized;
+  return normalizeMirrorPayload(json, region);
+}
+
+async function fetchLatestViaCommitSha(
+  repo: string,
+  filePath: string,
+  region: ScheduleRegion
+): Promise<DtekScheduleData | null> {
+  try {
+    const shaRes = await fetch(
+      `https://api.github.com/repos/${repo}/commits/main`,
+      {
+        headers: { Accept: 'application/vnd.github.sha' },
+        cache: 'no-store',
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (!shaRes.ok) return null;
+    const sha = (await shaRes.text()).trim();
+    if (!/^[a-f0-9]{40}$/i.test(sha)) return null;
+    return await fetchJsonFromRawUrl(
+      `https://raw.githubusercontent.com/${repo}/${sha}/${filePath}`,
+      region,
+      12000
+    );
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchDirectBrowserSchedule(
+  region: ScheduleRegion = 'kyiv-city',
+  forceBypassCdn = false
+): Promise<DtekScheduleData> {
+  const filePath = REGION_FILES[region];
+  const rawPromises = MIRROR_REPOS.map((repo) =>
+    fetchJsonFromRawUrl(
+      `https://raw.githubusercontent.com/${repo}/main/${filePath}`,
+      region,
+      15000
+    )
+  );
+
+  // When manually checking or when raw may be CDN-delayed, also check commit SHA in parallel
+  const allPromises: Array<Promise<DtekScheduleData | null>> = [...rawPromises];
+  if (forceBypassCdn) {
+    allPromises.push(fetchLatestViaCommitSha(MIRROR_REPOS[0], filePath, region));
+  }
+
+  const settled = await Promise.allSettled(allPromises);
+  const candidates = settled
+    .filter(
+      (r): r is PromiseFulfilledResult<DtekScheduleData | null> =>
+        r.status === 'fulfilled' && r.value !== null
+    )
+    .map((r) => r.value as DtekScheduleData);
+
+  if (candidates.length === 0) {
+    throw new Error('Не вдалося завантажити графік');
+  }
+
+  candidates.sort(
+    (a, b) => getScheduleTimestampMs(b) - getScheduleTimestampMs(a)
+  );
+  let best = candidates[0];
+
+  // If the freshest mirror response is still > 3 min old, do a quick commit-SHA bypass check
+  const ageMs = Date.now() - getScheduleTimestampMs(best);
+  if (!forceBypassCdn && ageMs > 180_000) {
+    const shaFresh = await fetchLatestViaCommitSha(
+      MIRROR_REPOS[0],
+      filePath,
+      region
+    );
+    if (
+      shaFresh &&
+      getScheduleTimestampMs(shaFresh) > getScheduleTimestampMs(best)
+    ) {
+      best = shaFresh;
+    }
+  }
+
+  // Never overwrite a newer cached schedule with an older CDN copy
+  const existingCached = loadCachedSchedule(region);
+  if (
+    existingCached &&
+    getScheduleTimestampMs(existingCached) > getScheduleTimestampMs(best)
+  ) {
+    return existingCached;
+  }
+
+  saveCachedSchedule(best, region);
+  return best;
 }
 
 export function buildStandaloneFallbackState(
