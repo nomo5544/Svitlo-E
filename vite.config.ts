@@ -7,7 +7,8 @@ import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(() => {
   const basePath = process.env.VITE_BASE_PATH || '/';
-  const normalizedBase = basePath.endsWith('/') ? basePath : `${basePath}/`;
+  const normalizedBase = (basePath.endsWith('/') ? basePath : `${basePath}/`).replace(/\/+/g, '/');
+  const appId = 'svitlo-schedule-pwa';
 
   return {
     base: normalizedBase,
@@ -24,7 +25,7 @@ export default defineConfig(() => {
           'pwa-maskable-512x512.png',
         ],
         manifest: {
-          id: normalizedBase,
+          id: `${normalizedBase}?app=${appId}`,
           name: 'Графіки відключень',
           short_name: 'Графік',
           description:
@@ -57,6 +58,8 @@ export default defineConfig(() => {
           ],
         },
         workbox: {
+          cacheId: appId,
+          cleanupOutdatedCaches: true,
           skipWaiting: true,
           clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
@@ -73,7 +76,7 @@ export default defineConfig(() => {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'google-fonts-cache',
+                cacheName: `${appId}-google-fonts`,
                 expiration: {
                   maxEntries: 10,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
@@ -87,7 +90,7 @@ export default defineConfig(() => {
               urlPattern: /^https:\/\/fonts\.gstatic\.com\/.*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'gstatic-fonts-cache',
+                cacheName: `${appId}-gstatic-fonts`,
                 expiration: {
                   maxEntries: 10,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
