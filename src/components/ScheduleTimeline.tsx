@@ -88,12 +88,7 @@ function DayCompactSchedule({
 
   const [inspectedHour, setInspectedHour] = useState<number | null>(null);
 
-  const activeHour =
-    inspectedHour !== null
-      ? inspectedHour
-      : isCurrentDay
-        ? Math.floor(kyivSlotIndex / 2)
-        : null;
+  const activeHour = inspectedHour;
 
   const inspectedS1 = activeHour !== null ? slots[activeHour * 2] : null;
   const inspectedS2 = activeHour !== null ? slots[activeHour * 2 + 1] : null;
@@ -117,31 +112,12 @@ function DayCompactSchedule({
           kind: 'on' as const,
         }));
 
-  const currentHourIndex = Math.floor(kyivSlotIndex / 2);
-
   return (
     <div className="space-y-2.5 sm:space-y-4">
       {/* Summary Header (fixed single-line height) */}
       <div className="flex items-center justify-between gap-2 h-5">
         <div className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 tabular-nums truncate min-w-0">
           {summaryLeftText}
-        </div>
-        <div className="flex items-center gap-1 sm:gap-2 text-[10px] min-[400px]:text-[11px] sm:text-xs font-mono-tabular text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">
-          <span className="text-emerald-700 dark:text-emerald-400 font-medium">
-            Є: {summary.onHours} год
-          </span>
-          <span aria-hidden="true">·</span>
-          <span className="text-red-700 dark:text-red-400 font-medium">
-            Немає: {summary.offHours} год
-          </span>
-          {summary.maybeHours > 0 && (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="text-amber-700 dark:text-amber-400">
-                Можл.: {summary.maybeHours} год
-              </span>
-            </>
-          )}
         </div>
       </div>
 
@@ -249,18 +225,13 @@ function DayCompactSchedule({
           <span>24</span>
         </div>
 
-        {/* Active / Tapped Hour Readout (fixed single-line height across all days/queues) */}
+        {/* Day totals below strip (shows tapped hour details only on explicit click) */}
         <div className="flex items-center justify-between gap-2 h-5 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap overflow-hidden">
           {activeHour !== null && inspectedS1 && inspectedS2 ? (
             <>
               <div className="font-mono-tabular font-medium text-slate-900 dark:text-slate-100 truncate">
                 {String(activeHour).padStart(2, '0')}:00–
                 {String(activeHour + 1).padStart(2, '0')}:00
-                {isCurrentDay && activeHour === currentHourIndex && (
-                  <span className="ml-2 text-amber-700 dark:text-amber-400">
-                    · Поточна година
-                  </span>
-                )}
               </div>
               <div className="flex items-center gap-1.5 sm:gap-2 font-mono-tabular shrink-0">
                 {inspectedS1 === inspectedS2 ? (
@@ -289,9 +260,26 @@ function DayCompactSchedule({
               </div>
             </>
           ) : (
-            <span className="text-slate-400 dark:text-slate-500 truncate">
-              Натисніть на годину, щоб переглянути деталі
-            </span>
+            <div className="flex items-center gap-x-1.5 font-mono-tabular truncate">
+              <span className="font-medium text-slate-800 dark:text-slate-200 font-sans">
+                {day.isToday ? 'Сьогодні' : day.isTomorrow ? 'Завтра' : day.dateLabel}
+              </span>
+              <span className="text-emerald-700 dark:text-emerald-400 font-medium">
+                світло є {summary.onHours} год
+              </span>
+              <span aria-hidden="true">·</span>
+              <span className="text-red-700 dark:text-red-400 font-medium">
+                немає {summary.offHours} год
+              </span>
+              {summary.maybeHours > 0 && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="text-amber-700 dark:text-amber-400">
+                    можл. {summary.maybeHours} год
+                  </span>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -386,7 +374,6 @@ function DayCompactSchedule({
 
 export function ScheduleTimeline({
   schedule,
-  region = 'kyiv-city',
   selectedQueue,
   dayViewMode = 'today',
   onSelectQueue,
@@ -549,12 +536,13 @@ export function ScheduleTimeline({
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 sm:p-5 space-y-2.5 sm:space-y-4">
         {/* Status Header Block */}
         <div className="space-y-1 min-w-0">
-          <div className="flex items-center gap-x-1.5 h-4 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
-            <span className="font-medium text-slate-700 dark:text-slate-300 shrink-0">
-              {(schedule.region ?? region) === 'kyiv-city' ? 'Київ' : 'Область'} · {formatQueueLabel(selectedQueue)}
-            </span>
-            <span aria-hidden="true">·</span>
+          <div className="flex items-center justify-between gap-2 h-4 text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
             <span className="truncate">відключення {reasonLabel}</span>
+            {activeDay?.dateLabel && (
+              <span className="font-medium text-slate-600 dark:text-slate-300 shrink-0">
+                {activeDay.dateLabel}
+              </span>
+            )}
           </div>
 
           <div className="flex items-center justify-between gap-3 h-7 sm:h-9">
