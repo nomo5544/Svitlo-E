@@ -65,6 +65,7 @@ function DayCompactSchedule({
   intervalMode,
   onChangeIntervalMode,
   countdownNode,
+  summaryLeftText,
 }: {
   day: DayQueueSchedule;
   queue: QueueId;
@@ -74,6 +75,7 @@ function DayCompactSchedule({
   intervalMode: IntervalViewMode;
   onChangeIntervalMode: (mode: IntervalViewMode) => void;
   countdownNode: ReactNode;
+  summaryLeftText: string;
 }) {
   const slots = useMemo(
     () => expandDayQueueTo48Slots(day.queues?.[queue]),
@@ -121,13 +123,10 @@ function DayCompactSchedule({
     <div className="space-y-2.5 sm:space-y-4">
       {/* Summary Header (fixed single-line height) */}
       <div className="flex items-center justify-between gap-2 h-5">
-        <div className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate min-w-0">
-          {day.isToday ? 'Сьогодні' : day.isTomorrow ? 'Завтра' : day.dateLabel}
-          <span className="ml-1.5 text-[11px] sm:text-xs font-normal text-slate-500 dark:text-slate-400">
-            {day.dateLabel}
-          </span>
+        <div className="text-[15px] font-semibold text-slate-900 dark:text-slate-100 tabular-nums truncate min-w-0">
+          {summaryLeftText}
         </div>
-        <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-mono-tabular text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">
+        <div className="flex items-center gap-1 sm:gap-2 text-[10px] min-[400px]:text-[11px] sm:text-xs font-mono-tabular text-slate-600 dark:text-slate-400 whitespace-nowrap shrink-0">
           <span className="text-emerald-700 dark:text-emerald-400 font-medium">
             Є: {summary.onHours} год
           </span>
@@ -163,7 +162,7 @@ function DayCompactSchedule({
                 {isCurSlot && (
                   <>
                     <span
-                      className={`absolute bottom-[5px] text-[10px] font-mono-tabular font-bold text-slate-950 dark:text-white leading-none whitespace-nowrap ${alignClass}`}
+                      className={`absolute bottom-[5px] text-[12px] font-mono-tabular font-bold text-slate-950 dark:text-white leading-none whitespace-nowrap ${alignClass}`}
                     >
                       {kyivTimeLabel}
                     </span>
@@ -510,27 +509,34 @@ export function ScheduleTimeline({
 
   const StatusIcon = statusMeta.Icon;
 
+  const nextTransitionShortText =
+    snapshot.nextTransitionInMinutes !== null &&
+    (snapshot.nextTransitionKind === 'to_off' ||
+      snapshot.nextTransitionKind === 'to_on' ||
+      snapshot.nextTransitionKind === 'to_maybe')
+      ? `${
+          snapshot.nextTransitionKind === 'to_off'
+            ? 'Вимкнення'
+            : snapshot.nextTransitionKind === 'to_on'
+              ? 'Ввімкнення'
+              : 'Зміна'
+        } через ${formatMinutesUk(snapshot.nextTransitionInMinutes)}`
+      : 'Змін немає';
+
   const countdownBlock = (
-    <div className="flex items-center justify-between gap-4 h-[42px] sm:h-[48px]">
-      <div className="space-y-0.5 min-w-0">
-        <div className="flex items-baseline gap-x-1.5 sm:gap-x-2 h-6 sm:h-7 text-xs text-slate-500 dark:text-slate-400 whitespace-nowrap overflow-hidden">
-          <span className="inline-flex items-center gap-1 shrink-0">
-            <Clock className="w-3 h-3 shrink-0" />
-            <span>
-              {snapshot.nextTransitionKind === 'to_off'
-                ? `Вимкнення ${snapshot.nextTransitionIsTomorrow ? 'завтра ' : ''}о ${snapshot.nextTransitionAtTime}`
-                : snapshot.nextTransitionKind === 'to_on'
-                  ? `Ввімкнення ${snapshot.nextTransitionIsTomorrow ? 'завтра ' : ''}о ${snapshot.nextTransitionAtTime}`
-                  : 'Змін до кінця доби немає'}
-            </span>
+    <div className="flex items-center justify-between gap-4 h-[52px] sm:h-[60px]">
+      <div className="space-y-0.5 sm:space-y-1 min-w-0">
+        <div className="flex items-center gap-1.5 h-7 sm:h-8 text-base sm:text-xl font-bold text-slate-900 dark:text-slate-100 whitespace-nowrap overflow-hidden">
+          <Clock className="w-4 h-4 sm:w-5 sm:h-5 shrink-0 text-slate-500 dark:text-slate-400" />
+          <span className="truncate font-mono-tabular text-[14px] font-normal">
+            {snapshot.nextTransitionKind === 'to_off'
+              ? `Вимкнення ${snapshot.nextTransitionIsTomorrow ? 'завтра ' : ''}о ${snapshot.nextTransitionAtTime}`
+              : snapshot.nextTransitionKind === 'to_on'
+                ? `Ввімкнення ${snapshot.nextTransitionIsTomorrow ? 'завтра ' : ''}о ${snapshot.nextTransitionAtTime}`
+                : 'Змін до кінця доби немає'}
           </span>
-          {snapshot.nextTransitionInMinutes !== null && (
-            <span className="text-sm sm:text-xl font-bold font-mono-tabular text-slate-900 dark:text-slate-100 truncate">
-              через {formatMinutesUk(snapshot.nextTransitionInMinutes)}
-            </span>
-          )}
         </div>
-        <div className="h-[16px] sm:h-[18px] text-[11px] sm:text-xs text-slate-600 dark:text-slate-400 font-mono-tabular truncate">
+        <div className="h-[20px] sm:h-[24px] text-[14px] font-medium text-slate-600 dark:text-slate-300 font-mono-tabular truncate">
           {nextSubsequentLine ?? '\u00A0'}
         </div>
       </div>
@@ -583,6 +589,7 @@ export function ScheduleTimeline({
               intervalMode={intervalMode}
               onChangeIntervalMode={setIntervalMode}
               countdownNode={countdownBlock}
+              summaryLeftText={nextTransitionShortText}
             />
           </div>
         )}
