@@ -226,7 +226,8 @@ function DayCompactSchedule({
         </div>
 
         {/* Day totals below strip (shows tapped hour details only on explicit click) */}
-        <div className="flex items-center justify-between gap-2 h-5 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap overflow-hidden">
+        <div className="pt-4 sm:pt-5">
+          <div className="flex items-center justify-between gap-2 h-5 text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 whitespace-nowrap overflow-hidden">
           {activeHour !== null && inspectedS1 && inspectedS2 ? (
             <>
               <div className="font-mono-tabular font-medium text-slate-900 dark:text-slate-100 truncate">
@@ -281,6 +282,7 @@ function DayCompactSchedule({
               )}
             </div>
           )}
+          </div>
         </div>
       </div>
 
