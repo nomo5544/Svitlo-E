@@ -1,4 +1,5 @@
 export type ScheduleRegion = 'kyiv-city' | 'kyiv-region';
+export type DayViewMode = 'yesterday' | 'today' | 'tomorrow';
 
 export const QUEUE_IDS = [
   'GPV1.1',

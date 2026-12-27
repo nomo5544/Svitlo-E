@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Calendar,
   CalendarDays,
+  History,
   Moon,
   Sun,
   X,
@@ -11,6 +12,7 @@ import { PWAInstallButton } from './components/PWAInstallButton.tsx';
 import { ScheduleTimeline } from './components/ScheduleTimeline.tsx';
 import {
   AppStateResponse,
+  DayViewMode,
   DtekScheduleData,
   QUEUE_IDS,
   QueueId,
@@ -19,6 +21,7 @@ import {
 import {
   fetchDirectBrowserSchedule,
   loadCachedSchedule,
+  loadHistoricalDay,
   loadPreferredQueue,
   loadPreferredRegion,
   saveCachedSchedule,
@@ -31,6 +34,7 @@ import {
   formatQueueLabel,
   formatQueueNumber,
   getKyivNowParts,
+  getOffsetKyivDateKey,
 } from './utils/scheduleMath.ts';
 
 function detectStaticHosting(): boolean {
@@ -74,7 +78,8 @@ export default function App() {
     const cached = loadCachedSchedule(initialRegion);
     return resolveQueueForSchedule(loadPreferredQueue(initialRegion), cached);
   });
-  const [dayViewMode, setDayViewMode] = useState<'today' | 'tomorrow'>('today');
+  const [dayViewMode, setDayViewMode] = useState<DayViewMode>('today');
+  const [historyRevision, setHistoryRevision] = useState(0);
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
 
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -101,6 +106,7 @@ export default function App() {
     (nextSchedule: DtekScheduleData, targetRegion: ScheduleRegion) => {
       if (activeRegionRef.current !== targetRegion) return;
       saveCachedSchedule(nextSchedule, targetRegion);
+      setHistoryRevision((prev) => prev + 1);
       setSchedule(nextSchedule);
       setErrorMessage(null);
       const savedForRegion = loadPreferredQueue(targetRegion);
@@ -233,6 +239,12 @@ export default function App() {
     setRegion(nextRegion);
     setTomorrowNotice(null);
     setErrorMessage(null);
+    if (
+      dayViewMode === 'yesterday' &&
+      !loadHistoricalDay(nextRegion, getOffsetKyivDateKey(-1, nowTick))
+    ) {
+      setDayViewMode('today');
+    }
 
     const savedForNext = loadPreferredQueue(nextRegion);
     const cached = loadCachedSchedule(nextRegion);
@@ -350,6 +362,36 @@ export default function App() {
     return Object.keys(tomorrowDay.queues?.[resolvedQ] ?? {}).length > 0;
   }
 
+  const yesterdayDateKey = useMemo(
+    () => getOffsetKyivDateKey(-1, nowTick),
+    [nowTick]
+  );
+
+  const yesterdayDay = useMemo(() => {
+    const fromSchedule = schedule?.days.find((d) => d.dateKey === yesterdayDateKey);
+    if (
+      fromSchedule &&
+      Object.values(fromSchedule.queues ?? {}).some(
+        (hoursMap) => hoursMap && Object.keys(hoursMap).length > 0
+      )
+    ) {
+      return { ...fromSchedule, isToday: false, isTomorrow: false };
+    }
+    return loadHistoricalDay(region, yesterdayDateKey);
+    // historyRevision refreshes memo immediately after saveCachedSchedule archives days
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schedule, region, yesterdayDateKey, historyRevision]);
+
+  function handleSelectYesterday() {
+    if (yesterdayDay) {
+      setDayViewMode('yesterday');
+      setTomorrowNotice(null);
+    } else {
+      setDayViewMode('today');
+      setTomorrowNotice('Графік за вчора ще не збережено.');
+    }
+  }
+
   async function handleSelectToday() {
     setDayViewMode('today');
     setTomorrowNotice(null);
@@ -407,14 +449,14 @@ export default function App() {
           <PWAInstallButton />
         </div>
 
-        {/* Single-row top controls: Fixed-width Region + Shared Compact Queue + Today + Tomorrow + Theme icon */}
+        {/* Single-row top controls: Fixed-width Region + Shared Compact Queue + Yesterday + Today + Tomorrow + Theme icon */}
         <div className="flex items-center justify-between gap-1 sm:gap-2 h-[34px] sm:h-[38px]">
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={handleToggleRegion}
               title="Перемкнути Київ / Київська область"
-              className="inline-grid place-items-center h-[34px] sm:h-[38px] px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
+              className="inline-grid place-items-center h-[34px] sm:h-[38px] px-1.5 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0 transition-colors"
             >
               <span aria-hidden="true" className="col-start-1 row-start-1 invisible">
                 Область
@@ -432,7 +474,7 @@ export default function App() {
                   : queueOptions[0]
               }
               onChange={(e) => handleSelectQueue(e.target.value)}
-              className="w-[58px] sm:w-[64px] shrink-0 h-[34px] sm:h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1.5 sm:px-2 text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-slate-100 font-mono-tabular focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-[52px] sm:w-[64px] shrink-0 h-[34px] sm:h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-1 sm:px-2 text-[11px] sm:text-xs font-semibold text-slate-900 dark:text-slate-100 font-mono-tabular focus:outline-none focus:ring-2 focus:ring-amber-500"
             >
               {queueOptions.map((q) => (
                 <option key={q} value={q}>
@@ -445,18 +487,33 @@ export default function App() {
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
+              onClick={handleSelectYesterday}
+              aria-pressed={dayViewMode === 'yesterday'}
+              title="Показати збережений графік за вчора"
+              className={`inline-flex items-center gap-1 sm:gap-1.5 min-h-[34px] sm:min-h-[38px] px-1.5 sm:px-3 py-1 rounded-xl border text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                dayViewMode === 'yesterday'
+                  ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:border-amber-400 dark:bg-amber-400/20 dark:text-amber-300'
+                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              <History className="hidden sm:block w-3.5 h-3.5 shrink-0" />
+              <span>Вчора</span>
+            </button>
+
+            <button
+              type="button"
               disabled={refreshingToday}
               onClick={handleSelectToday}
               aria-pressed={dayViewMode === 'today'}
               title="Показати та оновити графік на сьогодні"
-              className={`inline-flex items-center gap-1 sm:gap-1.5 min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 py-1 rounded-xl border text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+              className={`inline-flex items-center gap-1 sm:gap-1.5 min-h-[34px] sm:min-h-[38px] px-1.5 sm:px-3 py-1 rounded-xl border text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
                 dayViewMode === 'today'
                   ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:border-amber-400 dark:bg-amber-400/20 dark:text-amber-300'
                   : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               <Calendar
-                className={`w-3.5 h-3.5 shrink-0 ${refreshingToday ? 'animate-pulse' : ''}`}
+                className={`hidden sm:block w-3.5 h-3.5 shrink-0 ${refreshingToday ? 'animate-pulse' : ''}`}
               />
               <span>Сьогодні</span>
             </button>
@@ -467,14 +524,14 @@ export default function App() {
               onClick={handleSelectTomorrow}
               aria-pressed={dayViewMode === 'tomorrow'}
               title="Перевірити та показати графік на завтра"
-              className={`inline-flex items-center gap-1 sm:gap-1.5 min-h-[34px] sm:min-h-[38px] px-2 sm:px-3 py-1 rounded-xl border text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
+              className={`inline-flex items-center gap-1 sm:gap-1.5 min-h-[34px] sm:min-h-[38px] px-1.5 sm:px-3 py-1 rounded-xl border text-[11px] sm:text-xs font-semibold transition-colors whitespace-nowrap shrink-0 disabled:opacity-50 ${
                 dayViewMode === 'tomorrow'
                   ? 'border-amber-500 bg-amber-500/15 text-amber-800 dark:border-amber-400 dark:bg-amber-400/20 dark:text-amber-300'
                   : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
               <CalendarDays
-                className={`w-3.5 h-3.5 shrink-0 ${checkingTomorrow ? 'animate-pulse' : ''}`}
+                className={`hidden sm:block w-3.5 h-3.5 shrink-0 ${checkingTomorrow ? 'animate-pulse' : ''}`}
               />
               <span>Завтра</span>
             </button>
@@ -484,7 +541,7 @@ export default function App() {
               onClick={() => setDarkMode((prev) => !prev)}
               aria-label={darkMode ? 'Світла тема' : 'Темна тема'}
               title={darkMode ? 'Світла тема' : 'Темна тема'}
-              className="inline-flex items-center justify-center w-[34px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 transition-colors"
+              className="inline-flex items-center justify-center w-[32px] h-[34px] sm:w-[38px] sm:h-[38px] rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0 transition-colors"
             >
               {darkMode ? (
                 <Sun className="w-4 h-4 shrink-0" />
@@ -526,6 +583,7 @@ export default function App() {
         {/* Single-Page Compact Schedule */}
         <ScheduleTimeline
           schedule={loading && !schedule ? null : schedule}
+          yesterdayDay={yesterdayDay}
           region={region}
           selectedQueue={selectedQueue}
           dayViewMode={dayViewMode}

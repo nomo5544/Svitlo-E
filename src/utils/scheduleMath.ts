@@ -73,6 +73,16 @@ export function formatKyivDateKeyFromTimestamp(unixSeconds: number): string {
   return formatter.format(new Date(unixSeconds * 1000));
 }
 
+export function getOffsetKyivDateKey(offsetDays: number, now = new Date()): string {
+  const todayKey = getKyivNowParts(now).dateKey;
+  const [y, m, d] = todayKey.split('-').map((part) => Number.parseInt(part, 10));
+  const shifted = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) + offsetDays, 12, 0, 0));
+  const year = shifted.getUTCFullYear();
+  const month = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export function formatKyivDateLabel(unixSeconds: number): string {
   return new Intl.DateTimeFormat('uk-UA', {
     timeZone: KYIV_TIME_ZONE,

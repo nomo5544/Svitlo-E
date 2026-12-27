@@ -26,6 +26,8 @@ const REGION_FILES: Record<ScheduleRegion, string> = {
 };
 
 const CACHED_SCHEDULE_PREFIX = 'svitlo_cached_schedule_v2_';
+const CACHED_HISTORY_PREFIX = 'svitlo_day_history_v1_';
+const MAX_HISTORY_DAYS = 5;
 const CACHED_QUEUE_KEY = 'svitlo_selected_queue_v1';
 const CACHED_REGION_QUEUE_PREFIX = 'svitlo_selected_queue_region_v1_';
 const CACHED_REGION_KEY = 'svitlo_selected_region_v1';
@@ -122,6 +124,93 @@ function getScheduleTimestampMs(schedule: DtekScheduleData | null | undefined): 
   return Number.isFinite(ms) ? ms : 0;
 }
 
+function hasAnyDayQueueData(day: DayQueueSchedule | null | undefined): boolean {
+  if (!day?.queues) return false;
+  return Object.values(day.queues).some(
+    (hoursMap) => hoursMap && Object.keys(hoursMap).length > 0
+  );
+}
+
+function loadDayHistoryMap(region: ScheduleRegion): Record<string, DayQueueSchedule> {
+  try {
+    const raw = window.localStorage.getItem(`${CACHED_HISTORY_PREFIX}${region}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, DayQueueSchedule>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+function archiveDaysToHistory(
+  days: DayQueueSchedule[],
+  region: ScheduleRegion
+): void {
+  if (!Array.isArray(days) || days.length === 0) return;
+  try {
+    const existing = loadDayHistoryMap(region);
+    let changed = false;
+
+    for (const day of days) {
+      if (!day?.dateKey || !hasAnyDayQueueData(day)) continue;
+      existing[day.dateKey] = {
+        ...day,
+        isToday: false,
+        isTomorrow: false,
+      };
+      changed = true;
+    }
+
+    if (!changed) return;
+
+    const sortedKeys = Object.keys(existing).sort();
+    const keysToKeep =
+      sortedKeys.length > MAX_HISTORY_DAYS
+        ? sortedKeys.slice(sortedKeys.length - MAX_HISTORY_DAYS)
+        : sortedKeys;
+    const trimmed: Record<string, DayQueueSchedule> = {};
+    for (const key of keysToKeep) {
+      trimmed[key] = existing[key];
+    }
+
+    window.localStorage.setItem(
+      `${CACHED_HISTORY_PREFIX}${region}`,
+      JSON.stringify(trimmed)
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadHistoricalDay(
+  region: ScheduleRegion,
+  dateKey: string
+): DayQueueSchedule | null {
+  if (!dateKey) return null;
+  const history = loadDayHistoryMap(region);
+  const fromHistory = history[dateKey];
+  if (fromHistory && hasAnyDayQueueData(fromHistory)) {
+    return {
+      ...fromHistory,
+      isToday: false,
+      isTomorrow: false,
+    };
+  }
+  const cached = loadCachedSchedule(region);
+  const fromCached = cached?.days.find(
+    (d) => d.dateKey === dateKey && hasAnyDayQueueData(d)
+  );
+  if (fromCached) {
+    return {
+      ...fromCached,
+      isToday: false,
+      isTomorrow: false,
+    };
+  }
+  return null;
+}
+
 export function saveCachedSchedule(
   schedule: DtekScheduleData,
   region: ScheduleRegion = schedule.region ?? 'kyiv-region'
@@ -134,6 +223,7 @@ export function saveCachedSchedule(
   } catch {
     // ignore storage quota errors
   }
+  archiveDaysToHistory(schedule.days, region);
 }
 
 export function loadCachedSchedule(

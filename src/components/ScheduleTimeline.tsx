@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import {
   DayQueueSchedule,
+  DayViewMode,
   DtekScheduleData,
   HalfHourPowerState,
   QUEUE_IDS,
@@ -31,9 +32,10 @@ import {
 
 interface ScheduleTimelineProps {
   schedule: DtekScheduleData | null;
+  yesterdayDay?: DayQueueSchedule | null;
   region?: ScheduleRegion;
   selectedQueue: QueueId;
-  dayViewMode?: 'today' | 'tomorrow';
+  dayViewMode?: DayViewMode;
   onSelectQueue: (queue: QueueId) => void;
   nowTick: Date;
 }
@@ -66,6 +68,7 @@ function DayCompactSchedule({
   onChangeIntervalMode,
   countdownNode,
   summaryLeftText,
+  isYesterday = false,
 }: {
   day: DayQueueSchedule;
   queue: QueueId;
@@ -76,6 +79,7 @@ function DayCompactSchedule({
   onChangeIntervalMode: (mode: IntervalViewMode) => void;
   countdownNode: ReactNode;
   summaryLeftText: string;
+  isYesterday?: boolean;
 }) {
   const slots = useMemo(
     () => expandDayQueueTo48Slots(day.queues?.[queue]),
@@ -263,7 +267,13 @@ function DayCompactSchedule({
           ) : (
             <div className="flex items-center gap-x-1.5 font-mono-tabular truncate">
               <span className="font-medium text-slate-800 dark:text-slate-200 font-sans">
-                {day.isToday ? 'Сьогодні' : day.isTomorrow ? 'Завтра' : day.dateLabel}
+                {isCurrentDay
+                  ? 'Сьогодні'
+                  : isYesterday
+                    ? 'Вчора'
+                    : day.isTomorrow
+                      ? 'Завтра'
+                      : day.dateLabel}
               </span>
               <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                 світло є {summary.onHours} год
@@ -376,6 +386,7 @@ function DayCompactSchedule({
 
 export function ScheduleTimeline({
   schedule,
+  yesterdayDay = null,
   selectedQueue,
   dayViewMode = 'today',
   onSelectQueue,
@@ -418,7 +429,13 @@ export function ScheduleTimeline({
   const tomorrowDay =
     schedule.days.find((d) => d.dateKey > kyivNow.dateKey || d.isTomorrow) ?? null;
   const activeDay =
-    dayViewMode === 'tomorrow' && tomorrowDay ? tomorrowDay : todayDay;
+    dayViewMode === 'yesterday' && yesterdayDay
+      ? yesterdayDay
+      : dayViewMode === 'tomorrow' && tomorrowDay
+        ? tomorrowDay
+        : todayDay;
+  const isViewingYesterday =
+    dayViewMode === 'yesterday' && Boolean(yesterdayDay) && activeDay === yesterdayDay;
 
   // Compute subsequent window after the next transition for quick 1-screen clarity
   const nextSubsequentLine = (() => {
@@ -580,6 +597,7 @@ export function ScheduleTimeline({
               onChangeIntervalMode={setIntervalMode}
               countdownNode={countdownBlock}
               summaryLeftText={nextTransitionShortText}
+              isYesterday={isViewingYesterday}
             />
           </div>
         )}
@@ -620,7 +638,12 @@ export function ScheduleTimeline({
                   <th className="py-2 pr-3 font-medium whitespace-nowrap">Черга</th>
                   <th className="py-2 pr-3 font-medium whitespace-nowrap">Стан</th>
                   <th className="py-2 pr-3 font-medium">
-                    Відключення {dayViewMode === 'tomorrow' && tomorrowDay ? 'завтра' : 'сьогодні'}
+                    Відключення{' '}
+                    {dayViewMode === 'tomorrow' && tomorrowDay
+                      ? 'завтра'
+                      : isViewingYesterday
+                        ? 'вчора'
+                        : 'сьогодні'}
                   </th>
                   <th className="py-2 text-right font-medium whitespace-nowrap">Без світла</th>
                 </tr>
